@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#c98f4f">
+<title>手のひら迷路</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <section id="scrTitle" class="screen">
+    <div class="title-box">
+      <canvas id="titleChara" width="240" height="240" aria-hidden="true"></canvas>
+      <h1>手のひら迷路</h1>
+      <p class="sub">木の箱を かたむけて<br>ゴールの穴まで ころがそう</p>
+    </div>
+    <div class="btn-col">
+      <button id="btnStart" class="btn big">あそぶ</button>
+      <button id="btnTitleSettings" class="btn">せってい</button>
+    </div>
+    <p class="ver">試作 0.1</p>
+  </section>
+
+  <section id="scrSelect" class="screen" hidden>
+    <header class="bar">
+      <button id="btnSelectBack" class="btn small" aria-label="もどる">‹ もどる</button>
+      <h2>面えらび</h2>
+      <span class="spacer"></span>
+    </header>
+    <div id="stageList" class="stage-list"></div>
+  </section>
+
+  <section id="scrPlay" class="screen" hidden>
+    <header class="hud">
+      <div class="hud-item"><span class="lbl">タイム</span><span id="hudTime">0.0</span></div>
+      <div class="hud-item"><span class="lbl">点</span><span id="hudScore">0</span></div>
+      <button id="btnRetry" class="btn small icon" aria-label="やり直し">↺</button>
+      <button id="btnPause" class="btn small icon" aria-label="止める">Ⅱ</button>
+    </header>
+    <div id="stageWrap"><canvas id="cv"></canvas></div>
+    <p id="playHint" class="play-hint"></p>
+    <div id="toast" class="toast" hidden></div>
+  </section>
+
+  <div id="ovPermit" class="overlay" hidden>
+    <div class="card">
+      <p>本体を かたむけて あそびます</p>
+      <button id="btnPermit" class="btn big">傾けで遊ぶ</button>
+      <button id="btnUseDrag" class="btn">なぞる操作で遊ぶ</button>
+    </div>
+  </div>
+
+  <div id="ovPause" class="overlay" hidden>
+    <div class="card">
+      <h2>ひとやすみ</h2>
+      <button id="btnResume" class="btn big">つづける</button>
+      <button id="btnPauseRetry" class="btn">やり直し</button>
+      <button id="btnPauseSettings" class="btn">せってい</button>
+      <button id="btnPauseSelect" class="btn">面えらび</button>
+    </div>
+  </div>
+
+  <div id="ovClear" class="overlay" hidden>
+    <div class="card">
+      <h2>ゴール！</h2>
+      <div id="clearStars" class="stars"></div>
+      <table class="score-table">
+        <tr><td>クリア</td><td id="csClear">1000</td></tr>
+        <tr><td>はやさ</td><td id="csTime">0</td></tr>
+        <tr><td>点数の穴</td><td id="csHoles">0</td></tr>
+        <tr class="total"><td>合計</td><td id="csTotal">0</td></tr>
+      </table>
+      <p id="clearInfo" class="info"></p>
+      <button id="btnNext" class="btn big">つぎの面</button>
+      <button id="btnClearRetry" class="btn">もう一回</button>
+      <button id="btnClearSelect" class="btn">面えらび</button>
+    </div>
+  </div>
+
+  <div id="ovSettings" class="overlay" hidden>
+    <div class="card">
+      <h2>せってい</h2>
+      <div class="set-row">
+        <span>操作</span>
+        <div class="seg" role="radiogroup">
+          <button data-ctl="tilt" role="radio">傾ける</button>
+          <button data-ctl="drag" role="radio">なぞる</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="setSens">感度</label>
+        <input id="setSens" type="range" min="0.5" max="2" step="0.1">
+        <span id="setSensVal" class="val"></span>
+      </div>
+      <div class="set-row">
+        <span>音</span>
+        <div class="seg" role="radiogroup">
+          <button data-snd="1" role="radio">あり</button>
+          <button data-snd="0" role="radio">なし</button>
+        </div>
+      </div>
+      <p class="info">タップ＝ジャンプ／長押し＝ブレーキ<br>PC：ドラッグか矢印キー・スペース＝ジャンプ・Shift＝ブレーキ</p>
+      <button id="btnSettingsClose" class="btn big">とじる</button>
+    </div>
+  </div>
+
+</div>
+<script src="js/stages.js"></script>
+<script src="js/look.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

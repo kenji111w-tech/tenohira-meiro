@@ -1,0 +1,277 @@
+// 見た目：3つの案（キャラ・木の箱・床）。試作は案1。?look=2 / ?look=3 で切りかえ（見本づくり用）
+(function () {
+  const LOOKS = {
+    1: {
+      name: 'まめた', note: 'クリーム色の豆の玉・明るいかえでの箱・生成りの方眼紙',
+      ball: '#f3e0b3', ballDark: '#d3ac6c', ballLine: '#8a6337',
+      box: '#d9a463', boxGrain: '#b37a3f', boxEdge: '#8e5a2b',
+      wall: '#e4b574', wallTop: '#f3d19c', wallGrain: '#c48f52',
+      paper: '#f7f0dd', grid: 'rgba(160,120,70,.16)', ink: '#8a5a3a',
+      rim: '#c09243', rimHi: '#f2d690', hole: '#2a1a0e',
+      goalRim: '#e0b23c', goalHi: '#fff0a8', feature: 'sprout',
+    },
+    2: {
+      name: 'コロン', note: '若草色の玉・こげ茶のくるみの箱・青い罫線の帳面',
+      ball: '#94c56a', ballDark: '#5e9441', ballLine: '#3d6428',
+      box: '#8a5a33', boxGrain: '#6a4123', boxEdge: '#4a2c16',
+      wall: '#9c6a40', wallTop: '#bf8b5c', wallGrain: '#7d5230',
+      paper: '#fbf8ee', grid: 'rgba(80,130,190,.22)', ink: '#2f5d8a',
+      rim: '#b8834a', rimHi: '#efc88a', hole: '#1e140c',
+      goalRim: '#d9a838', goalHi: '#fff0a0', feature: 'brows',
+    },
+    3: {
+      name: 'ぽっち', note: '朱色の玉・白木のひのきの箱・藍色の型紙',
+      ball: '#e65a3c', ballDark: '#b0381f', ballLine: '#7a2412',
+      box: '#efd6a4', boxGrain: '#d4b07a', boxEdge: '#b28a52',
+      wall: '#f2dcad', wallTop: '#fff0cf', wallGrain: '#dcbf8a',
+      paper: '#2f4b74', grid: 'rgba(220,230,250,.14)', ink: '#e6edf8',
+      rim: '#d6ab48', rimHi: '#fff1b0', hole: '#0c1220',
+      goalRim: '#f0c443', goalHi: '#fffbd0', feature: 'bigeyes',
+    },
+  };
+
+  // 決まった乱数（毎回同じ木目にする）
+  function rng(seed) {
+    let s = seed >>> 0 || 1;
+    return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
+  }
+
+  function woodRect(ctx, x, y, w, h, base, grain, seed, horizontal) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    ctx.fillStyle = base; ctx.fillRect(x, y, w, h);
+    const R = rng(seed);
+    const len = horizontal ? w : h, cross = horizontal ? h : w;
+    const n = Math.max(3, Math.floor(cross / 3));
+    ctx.strokeStyle = grain; ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const c = (i + R() * 0.8) / n * cross;
+      const amp = 1 + R() * 3, freq = 0.01 + R() * 0.03, ph = R() * 6;
+      ctx.globalAlpha = 0.15 + R() * 0.35;
+      ctx.lineWidth = 0.6 + R() * 1.4;
+      ctx.beginPath();
+      for (let t = 0; t <= len; t += 6) {
+        const d = c + Math.sin(t * freq + ph) * amp;
+        if (horizontal) (t ? ctx.lineTo(x + t, y + d) : ctx.moveTo(x + t, y + d));
+        else (t ? ctx.lineTo(x + d, y + t) : ctx.moveTo(x + d, y + t));
+      }
+      ctx.stroke();
+    }
+    // 節
+    if (R() < 0.6) {
+      const kx = x + R() * w, ky = y + R() * h;
+      ctx.globalAlpha = 0.35; ctx.lineWidth = 1;
+      for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.ellipse(kx, ky, k * 3, k * 1.6, horizontal ? 0 : Math.PI / 2, 0, 7); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+
+  function holeAt(ctx, cx, cy, r, L, kind) {
+    const rimW = r * 0.22;
+    // 穴の中
+    const g = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r);
+    g.addColorStop(0, '#000'); g.addColorStop(0.75, L.hole); g.addColorStop(1, '#4a3626');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    // 真鍮のふち
+    const rim = kind === 'goal' ? L.goalRim : L.rim, hi = kind === 'goal' ? L.goalHi : L.rimHi;
+    const rg = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rg.addColorStop(0, hi); rg.addColorStop(0.45, rim); rg.addColorStop(1, shade(rim, -0.35));
+    ctx.strokeStyle = rg; ctx.lineWidth = rimW * (kind === 'goal' ? 1.5 : 1);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, r + rimW * 0.6, 0, 7); ctx.stroke();
+  }
+
+  function shade(hex, k) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const f = (c) => Math.max(0, Math.min(255, Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k)));
+    return '#' + ((1 << 24) + (f(r) << 16) + (f(g) << 8) + f(b)).toString(16).slice(1);
+  }
+
+  // 盤（動かない部分）をかく。lay = {ox, oy, ts, cols, rows, fw}
+  function drawBoard(ctx, stage, lay, L) {
+    const { ox, oy, ts, cols, rows, fw } = lay;
+    const W = cols * ts, H = rows * ts;
+    // 箱の外わく（木）
+    ctx.save();
+    ctx.shadowColor = 'rgba(60,30,10,.35)'; ctx.shadowBlur = ts * 0.6; ctx.shadowOffsetY = ts * 0.2;
+    ctx.fillStyle = L.boxEdge;
+    roundRect(ctx, ox - fw, oy - fw, W + fw * 2, H + fw * 2, fw * 0.6); ctx.fill();
+    ctx.restore();
+    ctx.save();
+    roundRect(ctx, ox - fw, oy - fw, W + fw * 2, H + fw * 2, fw * 0.6); ctx.clip();
+    woodRect(ctx, ox - fw, oy - fw, W + fw * 2, fw, L.box, L.boxGrain, 11, true);
+    woodRect(ctx, ox - fw, oy + H, W + fw * 2, fw, L.box, L.boxGrain, 12, true);
+    woodRect(ctx, ox - fw, oy, fw, H, shade(L.box, -0.06), L.boxGrain, 13, false);
+    woodRect(ctx, ox + W, oy, fw, H, shade(L.box, -0.06), L.boxGrain, 14, false);
+    ctx.restore();
+    // 外わくのつなぎ目（45度）
+    ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 1;
+    [[ox - fw, oy - fw, ox, oy], [ox + W + fw, oy - fw, ox + W, oy], [ox - fw, oy + H + fw, ox, oy + H], [ox + W + fw, oy + H + fw, ox + W, oy + H]]
+      .forEach(([a, b, c, d]) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); });
+    // 床（印刷した紙）
+    ctx.fillStyle = L.paper; ctx.fillRect(ox, oy, W, H);
+    ctx.strokeStyle = L.grid; ctx.lineWidth = 1;
+    for (let i = 0; i <= cols * 2; i++) { const x = ox + i * ts / 2; ctx.beginPath(); ctx.moveTo(x, oy); ctx.lineTo(x, oy + H); ctx.stroke(); }
+    for (let j = 0; j <= rows * 2; j++) { const y = oy + j * ts / 2; ctx.beginPath(); ctx.moveTo(ox, y); ctx.lineTo(ox + W, y); ctx.stroke(); }
+    const R = rng(stage.no * 97 + 5);
+    ctx.fillStyle = L.ink;
+    for (let i = 0; i < W * H / 120; i++) { ctx.globalAlpha = 0.05 + R() * 0.08; ctx.fillRect(ox + R() * W, oy + R() * H, 1, 1); }
+    ctx.globalAlpha = 1;
+    // 内側の影（箱のふち）
+    const sh = ts * 0.25;
+    let g = ctx.createLinearGradient(0, oy, 0, oy + sh); g.addColorStop(0, 'rgba(0,0,0,.28)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(ox, oy, W, sh);
+    g = ctx.createLinearGradient(ox, 0, ox + sh, 0); g.addColorStop(0, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(ox, oy, sh, H);
+
+    const map = stage.map;
+    const isWall = (c, r) => r < 0 || c < 0 || r >= rows || c >= cols || map[r][c] === '#';
+    // 文字は床の上に（下・上・左・右の順でさがす）
+    const labelPos = (c, r) => {
+      for (const [dc, dr] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+        const cc = c + dc, rr = r + dr;
+        if (!isWall(cc, rr) && map[rr][cc] === '.') return [dc * 0.75, dr * 0.66];
+      }
+      return [0, 0.62];
+    };
+    // 印刷の文字と線
+    ctx.fillStyle = L.ink; ctx.strokeStyle = L.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const ch = map[r][c]; const cx = ox + (c + 0.5) * ts, cy = oy + (r + 0.5) * ts;
+      if (ch === 'S') {
+        ctx.globalAlpha = 0.55; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.arc(cx, cy, ts * 0.38, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = `bold ${Math.round(ts * 0.2)}px sans-serif`; const lp = labelPos(c, r); ctx.fillText('スタート', cx + lp[0] * ts, cy + lp[1] * ts);
+        ctx.globalAlpha = 1;
+      }
+    }
+    // 壁の影
+    ctx.fillStyle = 'rgba(40,20,5,.28)';
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isWall(c, r)) ctx.fillRect(ox + c * ts + ts * 0.12, oy + r * ts + ts * 0.14, ts, ts);
+    // 壁（木のブロック）
+    // ひとつながりの板から切り出したように、木目を壁全体で続ける
+    ctx.save(); ctx.beginPath();
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isWall(c, r)) ctx.rect(ox + c * ts, oy + r * ts, ts + 0.5, ts + 0.5);
+    ctx.clip();
+    woodRect(ctx, ox, oy, W, H, L.wall, L.wallGrain, stage.no * 13 + 3, true);
+    ctx.restore();
+    // 壁のふちの明るい線・暗い線（床に面したところだけ）
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (!isWall(c, r)) continue;
+      const x = ox + c * ts, y = oy + r * ts, e = Math.max(1.5, ts * 0.07);
+      ctx.fillStyle = L.wallTop;
+      if (!isWall(c, r - 1) && r > 0) ctx.fillRect(x, y, ts, e);
+      if (!isWall(c - 1, r) && c > 0) ctx.fillRect(x, y, e, ts);
+      ctx.fillStyle = 'rgba(0,0,0,.22)';
+      if (!isWall(c, r + 1) && r < rows - 1) ctx.fillRect(x, y + ts - e, ts, e);
+      if (!isWall(c + 1, r) && c < cols - 1) ctx.fillRect(x + ts - e, y, e, ts);
+    }
+    // 穴
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const ch = map[r][c]; const cx = ox + (c + 0.5) * ts, cy = oy + (r + 0.5) * ts;
+      if (ch === 'O') holeAt(ctx, cx, cy, ts * 0.42, L, 'pit');
+      if (ch === 'G') {
+        holeAt(ctx, cx, cy, ts * 0.45, L, 'goal');
+        ctx.fillStyle = L.ink; ctx.globalAlpha = 0.75; ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
+        const lp = labelPos(c, r); ctx.fillText('ゴール', cx + lp[0] * ts, cy + lp[1] * ts); ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // 点数の穴（取ったかどうかで変わるので毎回かく）
+  function drawScoreHole(ctx, cx, cy, ts, pts, taken, L) {
+    const r = ts * 0.3;
+    ctx.save();
+    if (taken) ctx.globalAlpha = 0.35;
+    ctx.fillStyle = shade(L.paper === '#2f4b74' ? '#1b2c48' : '#e8dcc0', 0);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    const rg = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rg.addColorStop(0, L.rimHi); rg.addColorStop(1, shade(L.rim, -0.3));
+    ctx.strokeStyle = rg; ctx.lineWidth = ts * 0.07; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+    ctx.fillStyle = L.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.round(ts * (pts >= 100 ? 0.24 : 0.28))}px sans-serif`;
+    ctx.fillText(String(pts), cx, cy + 1);
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  // キャラ。o = {lx, ly: 見ている向き(-1..1), mood: 'normal'|'happy'|'fall'|'jump', blink}
+  function drawChara(ctx, x, y, r, L, o) {
+    o = o || {};
+    const lx = (o.lx || 0) * r * 0.16, ly = (o.ly || 0) * r * 0.16;
+    ctx.save();
+    // からだ
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+    g.addColorStop(0, shade(L.ball, 0.45)); g.addColorStop(0.55, L.ball); g.addColorStop(1, L.ballDark);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = L.ballLine; ctx.lineWidth = Math.max(1, r * 0.06); ctx.stroke();
+    // 頭のしるし
+    if (L.feature === 'sprout') {
+      ctx.fillStyle = '#6aa84f'; ctx.strokeStyle = '#3f6e2c'; ctx.lineWidth = Math.max(0.8, r * 0.04);
+      ctx.beginPath(); ctx.moveTo(x, y - r * 0.92);
+      ctx.quadraticCurveTo(x + r * 0.5, y - r * 1.45, x + r * 0.62, y - r * 1.05);
+      ctx.quadraticCurveTo(x + r * 0.3, y - r * 0.85, x, y - r * 0.92); ctx.fill(); ctx.stroke();
+    } else if (L.feature === 'brows') {
+      ctx.strokeStyle = L.ballLine; ctx.lineWidth = Math.max(1, r * 0.09); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - r * 0.05, y - r * 0.95); ctx.quadraticCurveTo(x + r * 0.2, y - r * 1.4, x + r * 0.35, y - r * 1.1); ctx.stroke();
+    } else if (L.feature === 'bigeyes') {
+      ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(x + r * 0.05, y - r * 0.78, r * 0.13, 0, 7); ctx.fill();
+    }
+    // 顔
+    const ex = r * 0.32, ey = -r * 0.08;
+    ctx.fillStyle = '#2b1a10'; ctx.strokeStyle = '#2b1a10'; ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, r * 0.1);
+    const mood = o.mood || 'normal';
+    for (const s of [-1, 1]) {
+      const cx = x + s * ex + lx, cy = y + ey + ly;
+      if (mood === 'fall') {
+        ctx.beginPath(); ctx.moveTo(cx - r * 0.1, cy - r * 0.1); ctx.lineTo(cx + r * 0.1 * s, cy); ctx.lineTo(cx - r * 0.1, cy + r * 0.1);
+        ctx.stroke();
+      } else if (mood === 'happy') {
+        ctx.beginPath(); ctx.arc(cx, cy + r * 0.05, r * 0.11, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+      } else if (o.blink) {
+        ctx.beginPath(); ctx.moveTo(cx - r * 0.1, cy); ctx.lineTo(cx + r * 0.1, cy); ctx.stroke();
+      } else if (L.feature === 'bigeyes') {
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.19, r * 0.22, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#1d120b'; ctx.beginPath(); ctx.arc(cx + lx * 0.5, cy + ly * 0.5 + r * 0.03, r * 0.1, 0, 7); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx + lx * 0.5 - r * 0.03, cy + ly * 0.5 - r * 0.02, r * 0.035, 0, 7); ctx.fill();
+      } else {
+        ctx.fillStyle = '#2b1a10';
+        ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.085, r * (mood === 'jump' ? 0.13 : 0.11), 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx - r * 0.025, cy - r * 0.04, r * 0.03, 0, 7); ctx.fill();
+      }
+    }
+    // ほっぺ
+    if (L.feature !== 'brows') {
+      ctx.fillStyle = 'rgba(240,110,110,.45)';
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + s * r * 0.55 + lx, y + r * 0.2 + ly, r * 0.13, r * 0.08, 0, 0, 7); ctx.fill(); }
+    }
+    // 口
+    const mx = x + lx, my = y + r * 0.22 + ly;
+    ctx.strokeStyle = '#2b1a10'; ctx.lineWidth = Math.max(1, r * 0.07);
+    if (mood === 'fall' || mood === 'jump') {
+      ctx.fillStyle = '#5a1e14'; ctx.beginPath(); ctx.ellipse(mx, my + r * 0.04, r * 0.08, r * 0.11, 0, 0, 7); ctx.fill();
+    } else if (mood === 'happy' || L.feature === 'brows') {
+      ctx.fillStyle = '#7a2a1c'; ctx.beginPath(); ctx.arc(mx, my - r * 0.02, r * 0.16, 0.1, Math.PI - 0.1); ctx.closePath(); ctx.fill();
+    } else if (L.feature === 'bigeyes') {
+      ctx.beginPath(); ctx.arc(mx, my + r * 0.04, r * 0.05, 0, 7); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(mx - r * 0.06, my, r * 0.06, 0.2, Math.PI - 0.2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx + r * 0.06, my, r * 0.06, 0.2, Math.PI - 0.2); ctx.stroke();
+    }
+    // つや
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.ellipse(x - r * 0.48, y - r * 0.5, r * 0.16, r * 0.09, -0.7, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  const q = new URLSearchParams(location.search);
+  const id = LOOKS[q.get('look')] ? q.get('look') : '1';
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawScoreHole, drawChara, holeAt, shade };
+})();
