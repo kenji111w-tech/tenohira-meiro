@@ -4,10 +4,10 @@
   T1 なぞる操作（マウスのドラッグ）で 1面をクリアできる・★と最高点が保存される
   T2 落とし穴に落ちると 面の最初に戻る（タイム・点も最初から）
   T3 タップでジャンプして 穴の列を越えられる（3面）
-  T4 長押しでブレーキになる／Space でジャンプ
+  T4 ブレーキはない（長押し・Shift で何も起きない）／Space でジャンプ
   T5 320/390/430 幅で どの画面もはみ出さない
   T6 固定の刻み：同じ入力なら 刻みの回数だけで同じ結果
-  T7 2面もなぞる操作でクリアできる
+  T7 2面（とまって まがる）もなぞる操作でクリアできる
   T8 3面もジャンプ3回でクリアできる
   全体 ページのエラー 0
 """
@@ -143,10 +143,9 @@ async def main():
         g2 = await pg.evaluate("__meiro.G.falls")
         ok("T3 ジャンプしないと落ちる", g2 == 1, g2)
 
-        # T7 2面（くねくね道）もなぞる操作でクリアできる
+        # T7 2面（とまって まがる）もなぞる操作でクリアできる（曲がり角の先の穴の手前で 反対に傾けて止まる）
         await open_stage(pg, 2)
-        wp2 = [(4.5, 12.5), (4.5, 10.5), (2.5, 10.5), (2.5, 8.5), (4.5, 8.5), (4.5, 6.5), (2.5, 6.5), (2.5, 4.5),
-               (4.5, 4.5), (4.5, 2.5), (2.5, 2.5), (2.5, 0.5), (5.5, 0.5)]
+        wp2 = [(1.5, 8.5), (1.5, 3.5), (4.5, 3.5), (4.5, 0.5), (1.5, 0.5)]
         await drive(pg, wp2, "__meiro.G.phase==='clear'", timeout=60)
         await pg.wait_for_timeout(300)
         g = await pg.evaluate("(()=>{const G=__meiro.G;return {ph:G.phase,t:+G.time.toFixed(1),pts:G.pts,falls:G.falls}})()")
@@ -162,20 +161,18 @@ async def main():
         g = await pg.evaluate("(()=>{const G=__meiro.G;return {ph:G.phase,t:+G.time.toFixed(1),pts:G.pts,falls:G.falls}})()")
         ok("T8 3面もジャンプでクリアできる", g["ph"] == "clear" and g["falls"] == 0, g)
 
-        # T4 長押しブレーキ・Space ジャンプ・Shift ブレーキ
+        # T4 ブレーキはない（長押しは何もしない・ジャンプにもならない）・Space ジャンプ・Shift も何もしない
         await open_stage(pg, 1)
         sx, sy = await board_origin(pg)
         await pg.mouse.move(sx, sy); await pg.mouse.down(); await pg.wait_for_timeout(400)
-        b = await pg.evaluate("__meiro.G.brake")
         await pg.mouse.up(); await pg.wait_for_timeout(50)
-        b2 = await pg.evaluate("__meiro.G.brake")
-        ok("T4 長押しでブレーキ・はなすと解除", b and not b2, (b, b2))
+        b = await pg.evaluate("(()=>{const M=__meiro;return {air:M.G.air,brakeKey:'brake' in M.G,P:'BRAKE' in M.P||'BRAKE_ACC' in M.P}})()")
+        ok("T4 長押しでは何も起きない（ブレーキなし・ジャンプにもならない）", b == {"air": 0, "brakeKey": False, "P": False}, b)
         await pg.keyboard.press("Space"); await pg.wait_for_timeout(100)
         a = await pg.evaluate("__meiro.G.air")
         ok("T4 Space でジャンプ", a > 0, a)
-        await pg.keyboard.down("Shift"); await pg.wait_for_timeout(80)
-        b3 = await pg.evaluate("__meiro.G.brake"); await pg.keyboard.up("Shift")
-        ok("T4 Shift でブレーキ", b3, b3)
+        info = await pg.text_content("#ovSettings .info")
+        ok("T4 設定の説明に ブレーキが出ない", "ブレーキ" not in info and "Shift" not in info, info)
         await pg.keyboard.down("ArrowUp"); await pg.wait_for_timeout(500); await pg.keyboard.up("ArrowUp")
         vy = await pg.evaluate("__meiro.G.vy")
         ok("T4 矢印キーで傾く", vy < -0.5, vy)

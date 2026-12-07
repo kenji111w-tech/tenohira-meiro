@@ -8,4 +8,4 @@
 - 確かめ：`python3 tests/test_play.py`・`python3 tests/test_music_tilt.py`・`python3 tests/test_stages.py`（Playwright）
 - 見本の絵：`python3 tests/make_mock.py <出力先>`（`index.html?look=1|2|3` で見た目の案を切りかえ）
 
-操作：本体を傾ける（設定で「なぞる」も）・タップ＝ジャンプ・長押し＝ブレーキ。PC はドラッグ／矢印キー・スペース・Shift。
+操作：本体を傾ける（設定で「なぞる」も）・タップ＝ジャンプ（ブレーキはなし。止まるときは反対に傾ける）。PC はドラッグ／矢印キー・スペース。

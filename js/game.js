@@ -10,8 +10,6 @@
     DT: 1 / 120,          // 物理の刻み（固定）
     ACC: 7,               // いちばん傾けたときの加速
     DAMP: 0.35,           // ころがりの抵抗
-    BRAKE: 5,             // ブレーキの強さ
-    BRAKE_ACC: 0.3,       // ブレーキ中の傾きの効き
     VMAX: 7,
     R: 0.32,              // 玉の半径
     PIT_R: 0.42, GOAL_R: 0.45, SCORE_R: 0.3,
@@ -82,7 +80,7 @@
     x: 0, y: 0, vx: 0, vy: 0, air: 0, z: 0,
     phase: 'idle', // idle / play / fall / goalin / clear
     paused: false, time: 0, pts: 0, anim: 0, falls: 0,
-    tiltX: 0, tiltY: 0, brake: false,
+    tiltX: 0, tiltY: 0,
     lookX: 0, lookY: 0, blinkT: 2,
   };
 
@@ -155,8 +153,7 @@
     let ax = 0, ay = 0;
     const onGround = G.air <= 0;
     if (onGround) {
-      const k = G.brake ? P.BRAKE_ACC : 1;
-      ax = G.tiltX * P.ACC * k; ay = G.tiltY * P.ACC * k;
+      ax = G.tiltX * P.ACC; ay = G.tiltY * P.ACC;
       // 一方通行の床：矢印の向きに押される
       const ar = ARROWS[tileAt(G.x, G.y)];
       if (ar) { ax += ar[0] * P.ONEWAY_ACC; ay += ar[1] * P.ONEWAY_ACC; }
@@ -169,8 +166,7 @@
       pull(G.goal, P.GOAL_R);
     }
     G.vx += ax * dt; G.vy += ay * dt;
-    let damp = P.DAMP + (G.brake && onGround ? P.BRAKE : 0);
-    if (!onGround) damp = 0;
+    const damp = onGround ? P.DAMP : 0;
     const f = Math.exp(-damp * dt); G.vx *= f; G.vy *= f;
     const sp = Math.hypot(G.vx, G.vy);
     if (sp > P.VMAX) { G.vx *= P.VMAX / sp; G.vy *= P.VMAX / sp; }
@@ -352,7 +348,7 @@
   const tiltActive = () => settings.ctl === 'tilt' && orient.ok;
   const useDrag = () => settings.ctl === 'drag' || !orient.ok;
 
-  // ---- 入力：さわる（なぞる・タップ・長押し）とキー ----
+  // ---- 入力：さわる（なぞる・タップ）とキー（ブレーキはない：止まるのは 反対に傾けるだけ） ----
   const ptrs = new Map();
   let dragTilt = null; // {x,y}
   const playEl = $('scrPlay');
@@ -393,12 +389,8 @@
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; ptrs.clear(); });
 
   function readInput(dt) {
-    const now = performance.now();
-    let brake = !!keys.Shift;
     let drag = null;
     for (const p of ptrs.values()) {
-      if (p.role === 'pending' && now - p.t0 >= P.TAP_MS) p.role = 'brake';
-      if (p.role === 'brake') brake = true;
       if (p.role === 'drag') drag = p;
     }
     // キー：おしている間だけ ゆっくり傾く
@@ -416,7 +408,7 @@
       if (kx || ky || Math.abs(keyTilt.x) > 0.01 || Math.abs(keyTilt.y) > 0.01) { tx = keyTilt.x; ty = keyTilt.y; }
       else if (settings.ctl === 'tilt') { const o = orient.read(); if (o) { tx = o.x; ty = o.y; } }
     }
-    G.tiltX = tx; G.tiltY = ty; G.brake = brake;
+    G.tiltX = tx; G.tiltY = ty;
   }
 
   // ---- 描画 ----
@@ -471,10 +463,6 @@
       ctx.beginPath(); ctx.arc(sx, sy, P.DRAG_PX / settings.sens, 0, 7); ctx.stroke();
       ctx.fillStyle = 'rgba(80,50,30,.35)';
       ctx.beginPath(); ctx.arc(sx + G.tiltX * P.DRAG_PX / settings.sens, sy + G.tiltY * P.DRAG_PX / settings.sens, 10, 0, 7); ctx.fill();
-    }
-    if (G.brake && G.phase === 'play') {
-      ctx.fillStyle = 'rgba(80,50,30,.75)'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-      ctx.fillText('ブレーキ', w - 8, 4);
     }
   }
 

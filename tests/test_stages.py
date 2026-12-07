@@ -3,7 +3,7 @@
 やること:
   1. 面の地図から 道すじを さがす（点数の穴を全部とって・スイッチを押して・ゴールへ。いちばん短い順）
      - 4方向に1マスずつ。落とし穴は通れない（まっすぐの助走のあと 1つだけ ジャンプで越えてよい）
-     - 一方通行の床は 矢印の先の側から入れない・上では矢印の向きにだけ進む。扉はスイッチの後だけ通れる
+     - 一方通行の床は 矢印の先の側から入れない・上では矢印の向きに進む（横へは 逆らって ぬけてよい・うしろへは もどれない）。扉はスイッチの後だけ通れる
   2. その道すじの曲がり角を 目じるしにして、玉の位置と速さを見て傾ける（人が見て傾けるのと同じ。
      ジャンプは 穴の手前でタップ）。物理は 本物の step(1/120) をそのまま回す
   3. 面ごとに：クリアできたか・落ちた回数・★3（点数の穴 全部）・自動クリア時間・目標タイム（仮置き＝自動×1.6）
@@ -13,6 +13,7 @@
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
   A4 面えらびが 30面でも 320/390/430 幅で はみ出さない・最後の面まで押せる
   A5 新しい床（一方通行・スイッチ扉）の動き
+  A6 21・25面：反対に傾けないと 矢印の出口の先の穴へ／まちがいの矢印でもどる／おされる矢印から 横へ ぬけられる
   全体 ページのエラー 0
 """
 import asyncio, os, sys, json, heapq, itertools
@@ -46,14 +47,21 @@ def plan(m):
 
     def moves(c, r, door):
         ch = at(c, r)
-        dirs = [ARROWS[ch]] if ch in ARROWS else [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         for dx, dy in dirs:
+            # 矢印の上では 矢印の向きに進む。横へは 傾けて ぬけられる（おされるのに逆らうので 手間 3）。うしろへは もどれない
+            step = 1
+            if ch in ARROWS:
+                if (dx, dy) == ARROWS[ch]: step = 1
+                elif (dx, dy) == (-ARROWS[ch][0], -ARROWS[ch][1]): continue
+                else: step = 3
             nc, nr = c + dx, r + dy
             nch = at(nc, nr)
             if floor_ok(nc, nr, door):
                 if nch in ARROWS and ARROWS[nch] == (-dx, -dy): pass  # 矢印の先の側から入れない
-                elif nch == 'G' or True:
-                    yield (nc, nr), 1, None
+                else:
+                    yield (nc, nr), step, None
+            if ch in ARROWS and (dx, dy) != ARROWS[ch]: continue  # 矢印の上から 横へは ジャンプしない
             # ジャンプ：今のマス（助走）→ ふみきりのマス → 穴を1つ越えて 着地
             ach, pch = at(c + dx, r + dy), at(c + 2 * dx, r + 2 * dy)
             if pch == 'O' and ach not in ARROWS and floor_ok(c + dx, r + dy, door) and (ch not in ARROWS or ARROWS[ch] == (dx, dy)):
@@ -126,6 +134,7 @@ BOT_JS = r"""(([si, wps, maxT]) => {
   M.startStage(si); G.paused = false;
   let wi = 0, t = 0, falls = 0, jumps = 0;
   const cl = (v) => Math.max(-1, Math.min(1, v));
+  const AR = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], 'v': [0, 1] };
   while (t < maxT) {
     if (G.phase === 'clear' || G.phase === 'goalin') { M.step(P.DT); t += P.DT; if (G.phase === 'clear') break; continue; }
     if (G.phase === 'fall') { falls++; break; }
@@ -144,11 +153,11 @@ BOT_JS = r"""(([si, wps, maxT]) => {
       if (done && wi < wps.length - 1) { wi++; continue; }
       if (w.k === 'run') { const nx = wps[wi + 1]; if (nx) { /* 助走：向きを先にそろえる */ } }
     }
-    if (G.air <= 0 || true) {
-      G.tiltX = cl(1.2 * (tx - G.x) - 0.9 * G.vx);
-      G.tiltY = cl(1.2 * (ty - G.y) - 0.9 * G.vy);
-    }
-    G.brake = false;
+    // 矢印の上では おされる分を 反対に傾けて 打ち消す（人も 押されると感じたら 逆に傾ける）
+    const row = G.stage.map[Math.floor(G.y)] || '', ar = AR[row[Math.floor(G.x)]] || [0, 0];
+    const ff = G.air <= 0 ? P.ONEWAY_ACC / P.ACC : 0;
+    G.tiltX = cl(1.2 * (tx - G.x) - 0.9 * G.vx - ar[0] * ff);
+    G.tiltY = cl(1.2 * (ty - G.y) - 0.9 * G.vy - ar[1] * ff);
     M.step(P.DT); t += P.DT;
   }
   const taken = G.holes.filter((h) => h.taken).length;
@@ -228,6 +237,31 @@ async def main():
           // 落ちる・やり直すと閉まる
           M.startStage(MEIRO_STAGES.length-1); r.push(G.doorsOpen); MEIRO_STAGES.pop(); return r})()""")
         ok("A5 スイッチに乗ると扉が開いて通れる・やり直すと閉まる", sw == [True, "goalin", False] or sw == [True, "clear", False], sw)
+
+        # A6 ブレーキなしで「反対に傾けて止まる」面（21・25面）が ねらいどおりか（なぞる操作の最大＝傾きの大きさ1 で確かめる）
+        a6 = await pg.evaluate(r"""(()=>{const M=__meiro,G=M.G,P=M.P,out={};
+          const idx=(no)=>MEIRO_STAGES.findIndex(s=>s.name&&s.no===no);
+          const run=(no,x,y,vx,vy,ctl,sec)=>{M.startStage(idx(no));G.phase='play';G.paused=false;G.x=x;G.y=y;G.vx=vx;G.vy=vy;
+            for(let i=0;i<sec*120;i++){const t=ctl(G);G.tiltX=t[0];G.tiltY=t[1];M.step(P.DT);if(G.phase==='fall')return {fell:true,x:+G.x.toFixed(2),y:+G.y.toFixed(2)};}
+            return {fell:false,x:+G.x.toFixed(2),y:+G.y.toFixed(2)};};
+          const n=(a,b)=>{const l=Math.hypot(a,b);return [a/l,b/l]};
+          const pd=(G,x,y)=>{let a=1.2*(x-G.x)-0.9*G.vx,b=1.2*(y-G.y)-0.9*G.vy;const l=Math.hypot(a,b);return l>1?[a/l,b/l]:[a,b]};
+          // 25面 右の矢印（上へ4マス）：逆らわずに乗る → おりてから止まろうとしても 先の穴へ／矢印の上で下へ傾ける → 出口で止まれる
+          out.ride25=run(25,5.5,10.5,0,-2,(G)=>G.y>6?[0,-0.3]:pd(G,5.5,5.5),4);
+          out.slow25=run(25,5.5,10.5,0,-2,(G)=>G.y>9.9?[0,-1]:G.y>6?[0,1]:pd(G,5.5,4.5),5);
+          // 25面 左の矢印（まちがい）：落ちずに スタート近く（下の部屋）へ もどされる
+          out.wrong25=run(25,1.5,10.5,0,-2,(G)=>G.y>9.9?[0,-1]:[0,0],5);
+          // 25面 左へおす矢印から 上へぬける：上だけ → 穴／上＋右（逆らう）→ ぬける
+          out.up25=run(25,4.7,5.5,0,0,()=>[0,-1],3);
+          out.esc25=run(25,4.7,5.5,0,0,()=>n(0.6,-0.8),2);
+          // 21面 下の矢印（3マス）：逆らわない → 先の穴／上へ傾ける → 出口で止まれる
+          out.ride21=run(21,5.5,2.2,0,0.5,(G)=>G.y<6?[0,0.3]:pd(G,5.5,5.5),4);
+          out.slow21=run(21,5.5,2.2,0,0.5,(G)=>G.y<5.6?[0,-0.6]:pd(G,5.5,5.5),6);
+          return out})()""")
+        ok("A6 25面：矢印に逆らわないと 出口の先の穴へ・逆らうと 出口で止まれる", a6["ride25"]["fell"] and not a6["slow25"]["fell"] and a6["slow25"]["y"] < 5.0, (a6["ride25"], a6["slow25"]))
+        ok("A6 25面：まちがいの矢印は 落ちずに スタート近くへ もどる", not a6["wrong25"]["fell"] and a6["wrong25"]["y"] > 9.9, a6["wrong25"])
+        ok("A6 25面：おされる矢印から 横へ ぬけるには 逆らう（傾きの大きさ1で ぬけられる）", a6["up25"]["fell"] and not a6["esc25"]["fell"] and a6["esc25"]["y"] < 4.5, (a6["up25"], a6["esc25"]))
+        ok("A6 21面：下りの矢印で 逆らわないと 穴・逆らうと 出口で止まれる", a6["ride21"]["fell"] and not a6["slow21"]["fell"] and 5.0 < a6["slow21"]["y"] < 6.5, (a6["ride21"], a6["slow21"]))
 
         # A4 面えらび 30面
         await pg.evaluate("(()=>{const s={stages:{}};for(let i=1;i<=MEIRO_STAGES.length;i++)s.stages[i]={best:1234,stars:1|((i%4)<<1)};localStorage.setItem('meiro.save',JSON.stringify(s))})()")
