@@ -147,6 +147,24 @@
         ctx.globalAlpha = 1;
       }
     }
+    // 一方通行の床（矢印の印刷）
+    const AR = { '>': 0, 'v': Math.PI / 2, '<': Math.PI, '^': -Math.PI / 2 };
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const a = AR[map[r][c]]; if (a === undefined) continue;
+      const x = ox + c * ts, y = oy + r * ts;
+      ctx.fillStyle = 'rgba(80,150,200,.20)'; ctx.fillRect(x + 1, y + 1, ts - 2, ts - 2);
+      ctx.save(); ctx.translate(x + ts / 2, y + ts / 2); ctx.rotate(a);
+      ctx.strokeStyle = 'rgba(40,100,150,.75)'; ctx.lineWidth = Math.max(2, ts * 0.09); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const o of [-0.16, 0.14]) { ctx.beginPath(); ctx.moveTo((o - 0.1) * ts, -0.22 * ts); ctx.lineTo((o + 0.12) * ts, 0); ctx.lineTo((o - 0.1) * ts, 0.22 * ts); ctx.stroke(); }
+      ctx.restore();
+      // 矢印の先の ふち（ここから先は 反対へ もどれない）
+      ctx.fillStyle = 'rgba(40,100,150,.55)';
+      const e = Math.max(2, ts * 0.06);
+      if (map[r][c] === '>') ctx.fillRect(x + ts - e, y, e, ts);
+      if (map[r][c] === '<') ctx.fillRect(x, y, e, ts);
+      if (map[r][c] === 'v') ctx.fillRect(x, y + ts - e, ts, e);
+      if (map[r][c] === '^') ctx.fillRect(x, y, ts, e);
+    }
     // 壁の影
     ctx.fillStyle = 'rgba(40,20,5,.28)';
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isWall(c, r)) ctx.fillRect(ox + c * ts + ts * 0.12, oy + r * ts + ts * 0.14, ts, ts);
@@ -193,6 +211,39 @@
     ctx.fillStyle = L.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `bold ${Math.round(ts * (pts >= 100 ? 0.24 : 0.28))}px sans-serif`;
     ctx.fillText(String(pts), cx, cy + 1);
+    ctx.restore();
+  }
+
+  // スイッチ（乗ると扉が開く）。on＝押された
+  function drawSwitch(ctx, cx, cy, ts, on, L) {
+    const r = ts * 0.32;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.arc(cx + r * 0.12, cy + r * 0.16, r * 1.05, 0, 7); ctx.fill();
+    ctx.fillStyle = shade(L.rim, -0.2); ctx.beginPath(); ctx.arc(cx, cy, r * 1.05, 0, 7); ctx.fill();
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r);
+    const base = on ? '#7fbf5a' : '#e0644a';
+    g.addColorStop(0, shade(base, 0.45)); g.addColorStop(1, shade(base, -0.15));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy + (on ? r * 0.08 : 0), r * (on ? 0.72 : 0.82), 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  // スイッチ扉（閉まっていると壁）。x,y＝マスの左上
+  function drawDoor(ctx, x, y, ts, open, L) {
+    ctx.save();
+    if (open) {
+      ctx.strokeStyle = shade(L.rim, -0.1); ctx.globalAlpha = 0.6; ctx.lineWidth = Math.max(1.5, ts * 0.05); ctx.setLineDash([ts * 0.12, ts * 0.08]);
+      ctx.strokeRect(x + ts * 0.08, y + ts * 0.08, ts * 0.84, ts * 0.84);
+    } else {
+      ctx.fillStyle = 'rgba(40,20,5,.28)'; ctx.fillRect(x + ts * 0.12, y + ts * 0.14, ts, ts);
+      const g = ctx.createLinearGradient(x, y, x + ts, y + ts);
+      g.addColorStop(0, '#9a6a3e'); g.addColorStop(1, '#6e4524');
+      ctx.fillStyle = g; ctx.fillRect(x, y, ts, ts);
+      ctx.fillStyle = L.rim; // 真鍮の帯
+      ctx.fillRect(x, y + ts * 0.2, ts, ts * 0.12); ctx.fillRect(x, y + ts * 0.68, ts, ts * 0.12);
+      ctx.fillStyle = '#e0644a'; // スイッチと同じ色の印
+      ctx.beginPath(); ctx.arc(x + ts / 2, y + ts / 2, ts * 0.12, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ts - 1, ts - 1);
+    }
     ctx.restore();
   }
 
@@ -273,5 +324,5 @@
 
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawScoreHole, drawChara, holeAt, shade };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade };
 })();

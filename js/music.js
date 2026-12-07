@@ -142,7 +142,7 @@
   // 最初のタップで 音を使えるようにする（iOS は さわった中で resume が必要）
   function unlock() {
     if (!ensureCtx()) return;
-    if (ac.state === 'suspended' && !document.hidden) ac.resume();
+    if (ac.state !== 'running' && !document.hidden) ac.resume(); // suspended / interrupted（iOS）
     if (!unlocked) {
       unlocked = true;
       try { // 無音を1つ鳴らす（古い iOS の解錠）
@@ -158,7 +158,7 @@
   document.addEventListener('visibilitychange', () => {
     if (!ac) return;
     if (document.hidden) { if (ac.state === 'running') ac.suspend(); }
-    else if (unlocked && ac.state === 'suspended') ac.resume();
+    else if (unlocked && ac.state !== 'running') ac.resume();
   });
 
   window.MeiroMusic = {

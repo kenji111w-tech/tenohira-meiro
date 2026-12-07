@@ -2,10 +2,10 @@
 
 木の箱を傾けて、顔つきの玉をゴールの穴へ。スマホで遊べるブラウザゲーム（試作 0.1）。
 
-- 遊ぶ：`index.html` をブラウザで開く（静的なファイルだけ・外部への通信なし）
+- 遊ぶ：`index.html` をブラウザで開く（静的なファイルだけ・外部への通信なし。音楽は http(s) で開いたときだけ鳴る：例 `python3 -m http.server`）
 - 公開予定：https://kenji111w-tech.github.io/tenohira-meiro/ （GitHub Pages：main / root）
 - 仕様とテスト用のチェックリスト：[docs/spec.md](docs/spec.md)
-- 確かめ：`python3 tests/test_play.py`（Playwright）
+- 確かめ：`python3 tests/test_play.py`・`python3 tests/test_music_tilt.py`・`python3 tests/test_stages.py`（Playwright）
 - 見本の絵：`python3 tests/make_mock.py <出力先>`（`index.html?look=1|2|3` で見た目の案を切りかえ）
 
 操作：本体を傾ける（設定で「なぞる」も）・タップ＝ジャンプ・長押し＝ブレーキ。PC はドラッグ／矢印キー・スペース・Shift。

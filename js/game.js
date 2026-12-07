@@ -25,7 +25,10 @@
     CAL_MS: 1000,         // 面の開始前に 持っている姿勢を平均する時間
     DRAG_PX: 70,          // なぞる操作：この長さで最大の傾き
     TAP_MS: 250, MOVE_PX: 12,
+    ONEWAY_ACC: 8,        // 一方通行の床：上にいる間 矢印の向きに押す（いちばん傾けた 7 より少し強い）
+    SWITCH_R: 0.38,       // スイッチ：玉の中心がこの内に入ると 扉が開く
   };
+  const ARROWS = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], 'v': [0, 1] };
 
   // ---- 保存 ----
   const SKEY = 'meiro.settings', VKEY = 'meiro.save';
@@ -67,6 +70,7 @@
       if (kind === 'bump') tone(180, 90, 0.07, 'triangle', 0.12, 0);
       if (kind === 'coin') { tone(990, 990, 0.08, 'square', 0.05, 0); tone(1320, 1320, 0.15, 'square', 0.05, 0.07); }
       if (kind === 'fall') tone(500, 60, 0.5, 'sawtooth', 0.06, 0);
+      if (kind === 'switch') { tone(440, 440, 0.06, 'square', 0.05, 0); tone(660, 880, 0.18, 'triangle', 0.08, 0.06); }
       if (kind === 'goal') [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.1, i * 0.09));
     } catch (e) {}
   }
@@ -74,6 +78,7 @@
   // ---- 遊びの状態 ----
   const G = {
     si: 0, stage: null, cols: 0, rows: 0, start: null, pits: [], goal: null, holes: [],
+    arrows: [], switches: [], doors: [], doorsOpen: false,
     x: 0, y: 0, vx: 0, vy: 0, air: 0, z: 0,
     phase: 'idle', // idle / play / fall / goalin / clear
     paused: false, time: 0, pts: 0, anim: 0, falls: 0,
@@ -84,22 +89,30 @@
   function parseStage(i) {
     const st = STAGES[i];
     G.si = i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
-    G.pits = []; G.holes = []; G.goal = null;
+    G.pits = []; G.holes = []; G.goal = null; G.arrows = []; G.switches = []; G.doors = [];
     st.map.forEach((row, r) => [...row].forEach((ch, c) => {
       const p = { x: c + 0.5, y: r + 0.5 };
       if (ch === 'S') G.start = p;
       if (ch === 'G') G.goal = p;
       if (ch === 'O') G.pits.push(p);
+      if (ARROWS[ch]) G.arrows.push({ c, r, d: ARROWS[ch] });
+      if (ch === 'K') G.switches.push(p);
+      if (ch === 'D') G.doors.push({ c, r });
       if (ch === 'a' || ch === 'b' || ch === 'c') G.holes.push(Object.assign(p, { pts: { a: 10, b: 50, c: 100 }[ch], taken: false }));
     }));
   }
-  const isWall = (c, r) => r < 0 || c < 0 || r >= G.rows || c >= G.cols || G.stage.map[r][c] === '#';
+  const isWall = (c, r) => {
+    if (r < 0 || c < 0 || r >= G.rows || c >= G.cols) return true;
+    const ch = G.stage.map[r][c];
+    return ch === '#' || (ch === 'D' && !G.doorsOpen);
+  };
+  const tileAt = (x, y) => { const c = Math.floor(x), r = Math.floor(y); return r < 0 || c < 0 || r >= G.rows || c >= G.cols ? '#' : G.stage.map[r][c]; };
 
   // recal：面の開始・やり直しのとき true（持っている姿勢を約1秒 平均して まっすぐの基準にする）
   //        落ちて戻ったときは false（基準はそのまま）
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
-    G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; });
+    G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
     G.phase = 'play';
     if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
       G.phase = 'ready';
@@ -144,6 +157,9 @@
     if (onGround) {
       const k = G.brake ? P.BRAKE_ACC : 1;
       ax = G.tiltX * P.ACC * k; ay = G.tiltY * P.ACC * k;
+      // 一方通行の床：矢印の向きに押される
+      const ar = ARROWS[tileAt(G.x, G.y)];
+      if (ar) { ax += ar[0] * P.ONEWAY_ACC; ay += ar[1] * P.ONEWAY_ACC; }
       // 穴に吸いこまれる力
       const pull = (h, R) => {
         const dx = h.x - G.x, dy = h.y - G.y, d = Math.hypot(dx, dy);
@@ -158,7 +174,9 @@
     const f = Math.exp(-damp * dt); G.vx *= f; G.vy *= f;
     const sp = Math.hypot(G.vx, G.vy);
     if (sp > P.VMAX) { G.vx *= P.VMAX / sp; G.vy *= P.VMAX / sp; }
+    const px = G.x, py = G.y;
     G.x += G.vx * dt; G.y += G.vy * dt;
+    oneWayGates(px, py);
     collide();
     if (G.air > 0) {
       G.air -= dt;
@@ -173,6 +191,28 @@
     if (Math.hypot(G.goal.x - G.x, G.goal.y - G.y) < P.GOAL_R * 0.7) { G.phase = 'goalin'; G.anim = 0; sfx('goal'); return; }
     for (const h of G.holes) {
       if (!h.taken && Math.hypot(h.x - G.x, h.y - G.y) < P.SCORE_R) { h.taken = true; G.pts += h.pts; sfx('coin'); hud(); }
+    }
+    // スイッチ：ころがって乗ると 扉が全部開く（落ちる・やり直すと閉まる）
+    if (!G.doorsOpen) for (const k of G.switches) {
+      if (Math.hypot(k.x - G.x, k.y - G.y) < P.SWITCH_R) { G.doorsOpen = true; sfx('switch'); toast('扉が ひらいた！', 900); break; }
+    }
+  }
+
+  // 一方通行の床：矢印の先の側から 矢印の床へは入れない（玉のふちが床のふちで止まる。ジャンプ中も同じ）
+  function oneWayGates(px, py) {
+    for (const a of G.arrows) {
+      const [dx, dy] = a.d;
+      if (dx) {
+        if (G.y < a.r || G.y > a.r + 1) continue;
+        const line = dx > 0 ? a.c + 1 + P.R : a.c - P.R; // 矢印の先の ふち（玉の半径ぶん外）
+        if (dx > 0 && px >= line && G.x < line) { G.x = line; if (G.vx < 0) G.vx = -G.vx * P.BOUNCE; }
+        if (dx < 0 && px <= line && G.x > line) { G.x = line; if (G.vx > 0) G.vx = -G.vx * P.BOUNCE; }
+      } else {
+        if (G.x < a.c || G.x > a.c + 1) continue;
+        const line = dy > 0 ? a.r + 1 + P.R : a.r - P.R;
+        if (dy > 0 && py >= line && G.y < line) { G.y = line; if (G.vy < 0) G.vy = -G.vy * P.BOUNCE; }
+        if (dy < 0 && py <= line && G.y > line) { G.y = line; if (G.vy > 0) G.vy = -G.vy * P.BOUNCE; }
+      }
     }
   }
 
@@ -404,6 +444,8 @@
     ctx.drawImage(boardCv, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     G.holes.forEach((hh) => LOOK.drawScoreHole(ctx, ox + hh.x * ts, oy + hh.y * ts, ts, hh.pts, hh.taken, L));
+    G.switches.forEach((k) => LOOK.drawSwitch(ctx, ox + k.x * ts, oy + k.y * ts, ts, G.doorsOpen, L));
+    G.doors.forEach((d) => LOOK.drawDoor(ctx, ox + d.c * ts, oy + d.r * ts, ts, G.doorsOpen, L));
     // 玉
     let r = P.R * ts, bx = ox + G.x * ts, by = oy + G.y * ts, scale = 1, mood = 'normal';
     if (G.phase === 'fall') { scale = Math.max(0, 1 - G.anim / 0.45); mood = 'fall'; }
@@ -501,7 +543,8 @@
       const b = document.createElement('button'); b.className = 'stage-btn'; b.disabled = !open;
       b.dataset.stage = st.no;
       const stars = [1, 2, 4].map((m) => `<span class="${r.stars & m ? '' : 'off'}">★</span>`).join('');
-      b.innerHTML = `<span class="no">${st.no}</span> <span class="nm">${open ? st.name : '？？？'}</span><span class="st">${stars}</span><br><span class="bs">さいこう点 ${r.best}</span>`;
+      b.innerHTML = `<span class="no">${st.no}</span><span class="nm">${open ? st.name : '？？？'}</span><span class="st">${stars}</span><span class="bs">さいこう ${r.best}</span>`;
+      b.setAttribute('aria-label', `${st.no}面 ${open ? st.name : 'まだ ひらいていない'} さいこう点 ${r.best}`);
       b.addEventListener('click', () => startStage(i));
       list.appendChild(b);
     });
