@@ -523,7 +523,7 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 30, name: 'ゴールの城', target: 24,
+    no: 30, name: 'ゴールの城', target: 24, boss: true,   // この面だけ 戦いの曲
     hint: 'ジャンプ・矢印・スイッチ・橋・扉。ここまで来たら すごい！',
     map: [
       '#..G..#',

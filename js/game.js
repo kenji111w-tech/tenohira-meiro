@@ -43,8 +43,8 @@
   const MUSIC = window.MeiroMusic;
   function show(id) {
     screens.forEach((s) => { $(s).hidden = s !== id; });
-    // 音楽：タイトルと面えらびは title、遊ぶ画面は play（切りかえはクロスフェード）
-    MUSIC.setTrack(id === 'scrPlay' ? 'play' : 'title');
+    // 音楽：タイトルと面えらびは title、遊ぶ画面は play（boss: true の面は戦いの曲 boss）。切りかえはクロスフェード
+    MUSIC.setTrack(id === 'scrPlay' ? (G.stage && G.stage.boss ? 'boss' : 'play') : 'title');
     MUSIC.duck(false);
   }
   function overlay(id, on) { $(id).hidden = !on; }

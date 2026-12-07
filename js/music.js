@@ -8,6 +8,8 @@
     // len：曲の長さ（秒）。ファイルの中の情報（elst）が読めないときの目安
     title: { url: 'audio/title.m4a', len: 78.37 },
     play: { url: 'audio/play.m4a', len: 76.80 },
+    // boss：30面「ゴールの城」の戦いの曲。最初の intro 秒（ベースのリフ）は1回だけ、そのあとをループ
+    boss: { url: 'audio/boss.m4a', len: 54.00, intro: 6.00 },
   };
   const VOL = 0.22;      // 効果音（0.05〜0.12 の短い音）より少し小さめ
   const DUCK = 0.35;     // 止めている間は この割合
@@ -131,7 +133,7 @@
     const b = bufs[name];
     if (!b) { load(name); return; }
     const src = ac.createBufferSource(), g = ac.createGain();
-    src.buffer = b.buf; src.loop = true; src.loopStart = b.region.start; src.loopEnd = b.region.end;
+    src.buffer = b.buf; src.loop = true; src.loopStart = b.region.start + (TRACKS[name].intro || 0); src.loopEnd = b.region.end;
     g.gain.value = 0; src.connect(g).connect(master);
     const t = ac.currentTime;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level(), t + FADE);
