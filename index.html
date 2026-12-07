@@ -36,6 +36,7 @@
     <header class="hud">
       <div class="hud-item"><span class="lbl">タイム</span><span id="hudTime">0.0</span></div>
       <div class="hud-item"><span class="lbl">点</span><span id="hudScore">0</span></div>
+      <button id="btnLevel" class="level-btn" aria-label="ここを まっすぐにする" title="さわると 今の持ち方を まっすぐにする" hidden><canvas id="levelCv" width="80" height="80"></canvas></button>
       <button id="btnRetry" class="btn small icon" aria-label="やり直し">↺</button>
       <button id="btnPause" class="btn small icon" aria-label="止める">Ⅱ</button>
     </header>
@@ -57,6 +58,7 @@
       <h2>ひとやすみ</h2>
       <button id="btnResume" class="btn big">つづける</button>
       <button id="btnPauseRetry" class="btn">やり直し</button>
+      <button id="btnPauseLevel" class="btn" hidden>ここを まっすぐにする</button>
       <button id="btnPauseSettings" class="btn">せってい</button>
       <button id="btnPauseSelect" class="btn">面えらび</button>
     </div>
@@ -95,10 +97,24 @@
         <span id="setSensVal" class="val"></span>
       </div>
       <div class="set-row">
-        <span>音</span>
+        <span>効果音</span>
         <div class="seg" role="radiogroup">
           <button data-snd="1" role="radio">あり</button>
           <button data-snd="0" role="radio">なし</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>音楽</span>
+        <div class="seg" role="radiogroup">
+          <button data-mus="1" role="radio">オン</button>
+          <button data-mus="0" role="radio">オフ</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>水平器</span>
+        <div class="seg" role="radiogroup">
+          <button data-lvl="1" role="radio">出す</button>
+          <button data-lvl="0" role="radio">消す</button>
         </div>
       </div>
       <p class="info">タップ＝ジャンプ／長押し＝ブレーキ<br>PC：ドラッグか矢印キー・スペース＝ジャンプ・Shift＝ブレーキ</p>
@@ -109,6 +125,7 @@
 </div>
 <script src="js/stages.js"></script>
 <script src="js/look.js"></script>
+<script src="js/music.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

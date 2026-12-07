@@ -15,7 +15,22 @@ import asyncio, os, sys, json
 from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-URL = "file://" + os.path.join(ROOT, "index.html")
+
+
+def _serve():
+    """音楽のファイルを fetch で読むので 手元だけの小さなサーバーで開く（127.0.0.1・外部への通信なし）"""
+    import http.server, threading, functools
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    h = functools.partial(Quiet, directory=ROOT)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+SRV = _serve()
+URL = f"http://127.0.0.1:{SRV.server_address[1]}/index.html"
 SHOTS = os.environ.get("MEIRO_SHOTS", "/tmp/meiro-shots")
 os.makedirs(SHOTS, exist_ok=True)
 results = []

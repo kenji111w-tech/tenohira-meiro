@@ -20,6 +20,9 @@
     BOUNCE: 0.4,          // 壁ではね返る速さ（当たった速さの40%）
     JUMP_T: 0.5, JUMP_MINV: 3.0, JUMP_H: 0.5,
     MAX_DEG: 25,          // この角度で最大の傾き
+    DEAD_DEG: 2,          // まっすぐの基準から この角度までは 傾き0（遊び）
+    KNEE_DEG: 2,          // 遊びの先 この幅で なめらかに立ち上がる（段差なし）
+    CAL_MS: 1000,         // 面の開始前に 持っている姿勢を平均する時間
     DRAG_PX: 70,          // なぞる操作：この長さで最大の傾き
     TAP_MS: 250, MOVE_PX: 12,
   };
@@ -27,7 +30,7 @@
   // ---- 保存 ----
   const SKEY = 'meiro.settings', VKEY = 'meiro.save';
   const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
-  const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true });
+  const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true, music: true, level: true });
   const save = load(VKEY, { stages: {} });
   const storeSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const storeSave = () => { try { localStorage.setItem(VKEY, JSON.stringify(save)); } catch (e) {} };
@@ -36,7 +39,13 @@
   // ---- 画面 ----
   const $ = (id) => document.getElementById(id);
   const screens = ['scrTitle', 'scrSelect', 'scrPlay'];
-  function show(id) { screens.forEach((s) => { $(s).hidden = s !== id; }); }
+  const MUSIC = window.MeiroMusic;
+  function show(id) {
+    screens.forEach((s) => { $(s).hidden = s !== id; });
+    // 音楽：タイトルと面えらびは title、遊ぶ画面は play（切りかえはクロスフェード）
+    MUSIC.setTrack(id === 'scrPlay' ? 'play' : 'title');
+    MUSIC.duck(false);
+  }
   function overlay(id, on) { $(id).hidden = !on; }
 
   // ---- 音（WebAudio で短い音） ----
@@ -44,8 +53,9 @@
   function sfx(kind) {
     if (!settings.sound) return;
     try {
-      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-      if (ac.state === 'suspended') ac.resume();
+      if (!ac) ac = MUSIC.ctx();
+      if (!ac) return;
+      if (ac.state === 'suspended' && !document.hidden) ac.resume();
       const t = ac.currentTime;
       const tone = (f0, f1, dur, type, vol, at) => {
         const o = ac.createOscillator(), g = ac.createGain();
@@ -85,11 +95,17 @@
   }
   const isWall = (c, r) => r < 0 || c < 0 || r >= G.rows || c >= G.cols || G.stage.map[r][c] === '#';
 
-  function resetBall() {
+  // recal：面の開始・やり直しのとき true（持っている姿勢を約1秒 平均して まっすぐの基準にする）
+  //        落ちて戻ったときは false（基準はそのまま）
+  function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; });
     G.phase = 'play';
-    orient.calibrate();
+    if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
+      G.phase = 'ready';
+      orient.calibrate(P.CAL_MS);
+      toast('そのまま持っていてね', P.CAL_MS + 200);
+    }
     hud();
   }
 
@@ -97,10 +113,10 @@
     parseStage(i);
     show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings'].forEach((o) => overlay(o, false));
     G.falls = 0; G.paused = false;
-    layout(); resetBall();
-    $('playHint').textContent = G.stage.no + '．' + G.stage.name + '　' + G.stage.hint;
-    toast(G.stage.no + '．' + G.stage.name, 1200);
     if (settings.ctl === 'tilt') orient.begin();
+    layout(); resetBall(true);
+    $('playHint').textContent = G.stage.no + '．' + G.stage.name + '　' + G.stage.hint;
+    if (G.phase !== 'ready') toast(G.stage.no + '．' + G.stage.name, 1200);
   }
 
   // ---- 物理（1刻み） ----
@@ -109,8 +125,16 @@
       G.anim += dt;
       const tgt = G.phase === 'fall' ? G.fallAt : G.goal;
       G.x += (tgt.x - G.x) * Math.min(1, dt * 12); G.y += (tgt.y - G.y) * Math.min(1, dt * 12);
-      if (G.phase === 'fall' && G.anim > 0.8) { G.falls++; resetBall(); toast('もういちど！', 800); }
+      if (G.phase === 'fall' && G.anim > 0.8) { G.falls++; resetBall(false); toast('もういちど！', 800); }
       if (G.phase === 'goalin' && G.anim > 0.7) finish();
+      return;
+    }
+    if (G.phase === 'ready' && !G.paused) {
+      // まっすぐの基準をとっている間は 玉は動かない（タイムも進まない）
+      G.anim += dt;
+      orient.finishCal();
+      const waiting = orient.ok ? !!orient.cal : G.anim < 0.5; // 傾きが来ない端末は 0.5 秒で始める
+      if (!waiting || G.anim > P.CAL_MS / 1000 + 0.8) { orient.cal = null; G.phase = 'play'; G.anim = 0; }
       return;
     }
     if (G.phase !== 'play' || G.paused) return;
@@ -208,7 +232,9 @@
 
   // ---- 入力：傾け（DeviceOrientation） ----
   const orient = {
-    ok: false, asked: false, granted: false, beta0: null, beta: null, gamma: null, timer: 0, listening: false,
+    ok: false, asked: false, granted: false, beta: null, gamma: null, timer: 0, listening: false,
+    base: null,   // まっすぐの基準 {b, g}（beta と gamma）
+    cal: null,    // 基準をとっている途中 {until, n, sb, sg, b0}
     needsPermission() { return typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'; },
     listen() {
       if (this.listening) return;
@@ -216,12 +242,13 @@
       window.addEventListener('deviceorientation', (e) => {
         if (e.beta == null || e.gamma == null) return;
         this.beta = e.beta; this.gamma = e.gamma;
-        if (!this.ok) { this.ok = true; this.calibrate(); }
+        if (!this.ok) { this.ok = true; if (!this.base && !this.cal) this.calibrate(600); }
+        this.sample();
       });
     },
     hasTouch() { return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window; },
     begin() {
-      if (this.ok) { this.calibrate(); return; }
+      if (this.ok) return;
       if (!this.hasTouch()) return; // PC：傾きは使わず ドラッグと矢印キー
       if (this.needsPermission() && !this.granted) {
         G.paused = true; overlay('ovPermit', true); return;
@@ -236,17 +263,53 @@
         this.granted = r === 'granted';
       } catch (e) { this.granted = false; }
       overlay('ovPermit', false); G.paused = false;
-      if (this.granted) { this.listen(); toast('傾けて あそぼう', 1000); }
+      if (this.granted) {
+        this.listen();
+        if (!$('scrPlay').hidden && (G.phase === 'play' || G.phase === 'ready')) resetBall(true); // 持っている姿勢を基準に
+        else toast('傾けて あそぼう', 1000);
+      }
       else { settings.ctl = 'drag'; storeSettings(); toast('なぞる操作に しました', 1500); }
     },
-    calibrate() { this.beta0 = this.beta; },
+    // ms ミリ秒のあいだ 持っている姿勢を平均して 基準にする
+    calibrate(ms) { this.cal = { until: performance.now() + ms, n: 0, sb: 0, sg: 0, b0: this.beta }; this.sample(); },
+    sample() {
+      const c = this.cal; if (!c || this.beta == null) return;
+      if (c.b0 == null) c.b0 = this.beta;
+      let db = this.beta - c.b0; if (db > 180) db -= 360; if (db < -180) db += 360;
+      c.sb += db; c.sg += this.gamma; c.n++;
+      this.finishCal();
+    },
+    finishCal() {
+      const c = this.cal; if (!c || performance.now() < c.until) return;
+      if (c.n > 0) this.base = { b: c.b0 + c.sb / c.n, g: c.sg / c.n };
+      this.cal = null;
+    },
+    // 「ここを まっすぐにする」：押した瞬間の姿勢を基準に
+    setNow() { if (this.beta == null) return false; this.base = { b: this.beta, g: this.gamma }; this.cal = null; return true; },
+    // 基準からのずれ（度）。x＝左右（gamma）、y＝前後（beta）
+    offset() {
+      if (!this.ok || !this.base || this.beta == null) return null;
+      let db = this.beta - this.base.b; if (db > 180) db -= 360; if (db < -180) db += 360;
+      return { x: this.gamma - this.base.g, y: db };
+    },
     read() {
-      if (!this.ok || this.beta0 == null) return null;
-      const max = P.MAX_DEG / settings.sens;
-      let db = this.beta - this.beta0; if (db > 180) db -= 360; if (db < -180) db += 360;
-      return { x: Math.max(-1, Math.min(1, this.gamma / max)), y: Math.max(-1, Math.min(1, db / max)) };
+      this.finishCal();
+      if (this.cal) return null;
+      const o = this.offset(); if (!o) return null;
+      return tiltCurve(o.x, o.y, P.MAX_DEG / settings.sens);
     },
   };
+  // 傾き（度）→ 玉への傾き（-1〜1）。遊び DEAD_DEG まで0、KNEE_DEG の幅で 2次曲線で立ち上がり、その先はまっすぐ。
+  // 値も 傾き方（微分）も つながっていて 段差がない。max 度で 1。
+  function tiltCurve(dx, dy, max) {
+    const d = Math.hypot(dx, dy), D = P.DEAD_DEG, W = P.KNEE_DEG;
+    const g = (a) => (a <= D ? 0 : a < D + W ? (a - D) * (a - D) / (2 * W) : a - D - W / 2);
+    if (d <= D) return { x: 0, y: 0 };
+    const m = g(d) / g(Math.max(max, D + W + 0.1));
+    const cl = (v) => Math.max(-1, Math.min(1, v));
+    return { x: cl(dx / d * m), y: cl(dy / d * m) };
+  }
+  const tiltActive = () => settings.ctl === 'tilt' && orient.ok;
   const useDrag = () => settings.ctl === 'drag' || !orient.ok;
 
   // ---- 入力：さわる（なぞる・タップ・長押し）とキー ----
@@ -378,10 +441,42 @@
     $('hudScore').textContent = G.pts;
   }
 
+  // 水平器：泡が真ん中の円に入れば まっすぐ（円＝遊びの DEAD_DEG、外わく＝10°）
+  const levelCv = $('levelCv'), lctx = levelCv.getContext('2d');
+  let levelShown = null, pauseLevelShown = null;
+  function drawLevel() {
+    const on = tiltActive();
+    const show = on && settings.level !== false;
+    if (show !== levelShown) { $('btnLevel').hidden = !show; levelShown = show; }
+    if (on !== pauseLevelShown) { $('btnPauseLevel').hidden = !on; pauseLevelShown = on; }
+    if (!show) return;
+    const o = orient.offset() || { x: 0, y: 0 };
+    const S = levelCv.width, c = S / 2, R = S * 0.44, FULL = 10, k = (R * 0.78) / FULL;
+    lctx.clearRect(0, 0, S, S);
+    lctx.fillStyle = 'rgba(255,250,235,.9)'; lctx.strokeStyle = '#8e5a2b'; lctx.lineWidth = S * 0.05;
+    lctx.beginPath(); lctx.arc(c, c, R, 0, 7); lctx.fill(); lctx.stroke();
+    // 泡は 高いほうへ（玉がころがる向きの反対）
+    let bx = -o.x * k, by = -o.y * k; const bl = Math.hypot(bx, by), lim = R * 0.78;
+    if (bl > lim) { bx *= lim / bl; by *= lim / bl; }
+    const inside = Math.hypot(o.x, o.y) <= P.DEAD_DEG;
+    const cr = Math.max(S * 0.14, P.DEAD_DEG * k + S * 0.1);
+    lctx.fillStyle = inside ? 'rgba(120,190,90,.95)' : 'rgba(230,180,70,.95)';
+    lctx.beginPath(); lctx.arc(c + bx, c + by, S * 0.1, 0, 7); lctx.fill();
+    lctx.strokeStyle = '#6a4a30'; lctx.lineWidth = S * 0.035;
+    lctx.beginPath(); lctx.arc(c, c, cr, 0, 7); lctx.stroke();
+    if (orient.cal) { // 基準をとっている間は 外わくを点線に
+      lctx.setLineDash([S * 0.06, S * 0.06]); lctx.strokeStyle = '#6a4a30'; lctx.lineWidth = S * 0.03;
+      lctx.beginPath(); lctx.arc(c, c, R * 0.9, 0, 7); lctx.stroke(); lctx.setLineDash([]);
+    }
+  }
+
   let last = 0, acc = 0, hudT = 0;
   function frame(t) {
     const dt = Math.min(0.25, last ? (t - last) / 1000 : 0); last = t;
+    // 音楽：止めている間（ひとやすみ・クリア・設定）は小さく
+    MUSIC.duck(!$('scrPlay').hidden && (!$('ovPause').hidden || !$('ovClear').hidden || !$('ovSettings').hidden));
     if (!$('scrPlay').hidden && G.stage) {
+      drawLevel();
       readInput(dt);
       acc += dt;
       while (acc >= P.DT) { step(P.DT); acc -= P.DT; }
@@ -414,7 +509,7 @@
     list.appendChild(n);
   }
   function togglePause(on) {
-    if (G.phase !== 'play') return;
+    if (G.phase !== 'play' && G.phase !== 'ready') return;
     G.paused = on; overlay('ovPause', on);
   }
   let settingsBack = null;
@@ -422,6 +517,8 @@
     settingsBack = back;
     document.querySelectorAll('[data-ctl]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ctl === settings.ctl)));
     document.querySelectorAll('[data-snd]').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.snd === '1') === settings.sound)));
+    document.querySelectorAll('[data-mus]').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.mus === '1') === (settings.music !== false))));
+    document.querySelectorAll('[data-lvl]').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.lvl === '1') === (settings.level !== false))));
     $('setSens').value = settings.sens; $('setSensVal').textContent = Number(settings.sens).toFixed(1);
     overlay('ovSettings', true);
   }
@@ -432,16 +529,29 @@
   document.querySelectorAll('[data-snd]').forEach((b) => b.addEventListener('click', () => {
     settings.sound = b.dataset.snd === '1'; storeSettings(); openSettings(settingsBack);
   }));
+  document.querySelectorAll('[data-mus]').forEach((b) => b.addEventListener('click', () => {
+    settings.music = b.dataset.mus === '1'; storeSettings(); MUSIC.setEnabled(settings.music); openSettings(settingsBack);
+  }));
+  document.querySelectorAll('[data-lvl]').forEach((b) => b.addEventListener('click', () => {
+    settings.level = b.dataset.lvl === '1'; storeSettings(); openSettings(settingsBack);
+  }));
   $('setSens').addEventListener('input', (e) => { settings.sens = Number(e.target.value); storeSettings(); $('setSensVal').textContent = settings.sens.toFixed(1); });
   $('btnSettingsClose').addEventListener('click', () => { overlay('ovSettings', false); if (settingsBack) settingsBack(); });
 
   $('btnStart').addEventListener('click', () => { renderSelect(); show('scrSelect'); });
   $('btnTitleSettings').addEventListener('click', () => openSettings(null));
   $('btnSelectBack').addEventListener('click', () => show('scrTitle'));
-  $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall') { G.paused = false; overlay('ovPause', false); resetBall(); } });
+  $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall' || G.phase === 'ready') { G.paused = false; overlay('ovPause', false); resetBall(true); } });
   $('btnPause').addEventListener('click', () => togglePause(!G.paused));
   $('btnResume').addEventListener('click', () => togglePause(false));
-  $('btnPauseRetry').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; resetBall(); });
+  $('btnPauseRetry').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; resetBall(true); });
+  // ここを まっすぐにする（押した瞬間の持ち方を基準に）
+  $('btnLevel').addEventListener('click', () => { if (orient.setNow()) toast('ここを まっすぐに しました', 900); });
+  $('btnPauseLevel').addEventListener('click', () => {
+    if (!orient.setNow()) return;
+    const b = $('btnPauseLevel'); b.textContent = 'まっすぐに しました ✓';
+    setTimeout(() => { b.textContent = 'ここを まっすぐにする'; }, 1200);
+  });
   $('btnPauseSettings').addEventListener('click', () => { overlay('ovPause', false); openSettings(() => overlay('ovPause', true)); });
   $('btnPauseSelect').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; G.phase = 'idle'; renderSelect(); show('scrSelect'); });
   $('btnNext').addEventListener('click', () => startStage(G.si + 1));
@@ -457,6 +567,9 @@
     LOOK.drawChara(x, 120, 132, 80, L, { lx: 0.2, ly: 0.1 });
   })();
 
+  MUSIC.setEnabled(settings.music !== false);
+  MUSIC.setTrack('title');
+
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, settings, save, startStage, jump, step, lay: () => lay, orient };
+  window.__meiro = { G, P, settings, save, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
 })();
