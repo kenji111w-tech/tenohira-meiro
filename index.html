@@ -40,7 +40,17 @@
       <button id="btnRetry" class="btn small icon" aria-label="やり直し">↺</button>
       <button id="btnPause" class="btn small icon" aria-label="止める">Ⅱ</button>
     </header>
-    <div id="stageWrap"><canvas id="cv"></canvas></div>
+    <div id="stageWrap"><canvas id="cv"></canvas>
+      <!-- 操作の説明（ゲームは止まっている。実際にやると「できた！」で始まる） -->
+      <div id="tut" class="tut" hidden role="dialog" aria-live="polite">
+        <div class="tut-card">
+          <div id="tutFig" class="tut-fig" aria-hidden="true"></div>
+          <p id="tutMsg" class="tut-msg"></p>
+          <p id="tutSub" class="tut-sub"></p>
+          <p id="tutDone" class="tut-done" hidden>できた！</p>
+        </div>
+      </div>
+    </div>
     <p id="playHint" class="play-hint"></p>
     <div id="toast" class="toast" hidden></div>
   </section>
@@ -117,6 +127,7 @@
           <button data-lvl="0" role="radio">消す</button>
         </div>
       </div>
+      <button id="btnTutAgain" class="btn small">操作の説明を もう一度見る</button>
       <p class="info">タップ＝ジャンプ／止まるときは 反対に傾ける<br>PC：ドラッグか矢印キー・スペース＝ジャンプ</p>
       <button id="btnSettingsClose" class="btn big">とじる</button>
     </div>

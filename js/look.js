@@ -8,7 +8,7 @@
       wall: '#e4b574', wallTop: '#f3d19c', wallGrain: '#c48f52',
       paper: '#f7f0dd', grid: 'rgba(160,120,70,.16)', ink: '#8a5a3a',
       rim: '#c09243', rimHi: '#f2d690', hole: '#2a1a0e',
-      goalRim: '#e0b23c', goalHi: '#fff0a8', feature: 'sprout',
+      goalRim: '#e0b23c', goalHi: '#fff0a8', goal: '#22c25a', goalDeep: '#0b4a22', feature: 'sprout',
     },
     2: {
       name: 'コロン', note: '若草色の玉・こげ茶のくるみの箱・青い罫線の帳面',
@@ -17,7 +17,7 @@
       wall: '#9c6a40', wallTop: '#bf8b5c', wallGrain: '#7d5230',
       paper: '#fbf8ee', grid: 'rgba(80,130,190,.22)', ink: '#2f5d8a',
       rim: '#b8834a', rimHi: '#efc88a', hole: '#1e140c',
-      goalRim: '#d9a838', goalHi: '#fff0a0', feature: 'brows',
+      goalRim: '#e8b532', goalHi: '#fff4b0', goal: '#1fd06a', goalDeep: '#08401f', feature: 'brows',
     },
     3: {
       name: 'ぽっち', note: '朱色の玉・白木のひのきの箱・藍色の型紙',
@@ -26,7 +26,7 @@
       wall: '#f2dcad', wallTop: '#fff0cf', wallGrain: '#dcbf8a',
       paper: '#2f4b74', grid: 'rgba(220,230,250,.14)', ink: '#e6edf8',
       rim: '#d6ab48', rimHi: '#fff1b0', hole: '#0c1220',
-      goalRim: '#f0c443', goalHi: '#fffbd0', feature: 'bigeyes',
+      goalRim: '#f0c443', goalHi: '#fffbd0', goal: '#3be37a', goalDeep: '#0a4a26', feature: 'bigeyes',
     },
   };
 
@@ -73,7 +73,8 @@
     g.addColorStop(0, '#000'); g.addColorStop(0.75, L.hole); g.addColorStop(1, '#4a3626');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
     // 真鍮のふち
-    const rim = kind === 'goal' ? L.goalRim : L.rim, hi = kind === 'goal' ? L.goalHi : L.rimHi;
+    // 落とし穴のふちは 暗い鉄色（ゴールの金・点数の穴の真鍮と はっきり分ける）
+    const rim = kind === 'goal' ? L.goalRim : shade(L.rim, -0.55), hi = kind === 'goal' ? L.goalHi : shade(L.rim, -0.25);
     const rg = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
     rg.addColorStop(0, hi); rg.addColorStop(0.45, rim); rg.addColorStop(1, shade(rim, -0.35));
     ctx.strokeStyle = rg; ctx.lineWidth = rimW * (kind === 'goal' ? 1.5 : 1);
@@ -191,11 +192,57 @@
       const ch = map[r][c]; const cx = ox + (c + 0.5) * ts, cy = oy + (r + 0.5) * ts;
       if (ch === 'O') holeAt(ctx, cx, cy, ts * 0.42, L, 'pit');
       if (ch === 'G') {
-        holeAt(ctx, cx, cy, ts * 0.45, L, 'goal');
+        // ゴールの穴そのものは 光らせるので 毎回 drawGoal でかく（ここは文字だけ）
         ctx.fillStyle = L.ink; ctx.globalAlpha = 0.75; ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
         const lp = labelPos(c, r); ctx.fillText('ゴール', cx + lp[0] * ts, cy + lp[1] * ts); ctx.globalAlpha = 1;
       }
     }
+  }
+
+  // ゴールの穴：あざやかな緑の光（ゆっくり脈打つ）＋金のふち＋旗（色が見分けにくくても 形でわかる）。t＝秒
+  function drawGoal(ctx, cx, cy, ts, t, L) {
+    const r = ts * 0.45, pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 1.6);
+    ctx.save();
+    // 光
+    const gr = r * (1.6 + 0.15 * pulse);
+    const gg = ctx.createRadialGradient(cx, cy, r * 0.8, cx, cy, gr);
+    gg.addColorStop(0, hexA(L.goal, 0.7 + 0.25 * pulse)); gg.addColorStop(1, hexA(L.goal, 0));
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, gr, 0, 7); ctx.fill();
+    // 穴の中（深い緑。落とし穴の黒とちがう）
+    const g = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r);
+    g.addColorStop(0, L.goalDeep); g.addColorStop(0.55, shade(L.goal, -0.15)); g.addColorStop(1, shade(L.goal, 0.25));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    // 金のふち
+    const rg = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rg.addColorStop(0, L.goalHi); rg.addColorStop(0.45, L.goalRim); rg.addColorStop(1, shade(L.goalRim, -0.3));
+    ctx.strokeStyle = rg; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r * 1.16, 0, 7); ctx.stroke();
+    // 旗（穴のまん中から立つ）
+    const px = cx + ts * 0.04, top = cy - ts * 0.62, sway = Math.sin(t * 3) * ts * 0.02;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#3a2614'; ctx.lineWidth = Math.max(2, ts * 0.06);
+    ctx.beginPath(); ctx.moveTo(px, cy + r * 0.1); ctx.lineTo(px, top); ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, ts * 0.025);
+    ctx.beginPath(); ctx.moveTo(px - ts * 0.01, cy); ctx.lineTo(px - ts * 0.01, top + ts * 0.02); ctx.stroke();
+    ctx.fillStyle = '#ffd43b'; ctx.strokeStyle = '#7a4a00'; ctx.lineWidth = Math.max(1, ts * 0.03); ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px + ts * 0.42 + sway, top + ts * 0.13); ctx.lineTo(px, top + ts * 0.27); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // 旗の星
+    star(ctx, px + ts * 0.14, top + ts * 0.135, ts * 0.075, '#e0531f');
+    ctx.fillStyle = '#ffe680'; ctx.beginPath(); ctx.arc(px, top, Math.max(1.5, ts * 0.04), 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  function star(ctx, x, y, R, col) {
+    ctx.fillStyle = col; ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * 0.45 : R;
+      i ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  function hexA(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
   }
 
   // 点数の穴（取ったかどうかで変わるので毎回かく）
@@ -324,5 +371,5 @@
 
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade };
 })();

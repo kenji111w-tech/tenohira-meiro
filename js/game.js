@@ -36,6 +36,11 @@
   const storeSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const storeSave = () => { try { localStorage.setItem(VKEY, JSON.stringify(save)); } catch (e) {} };
   const rec = (i) => save.stages[i + 1] || { best: 0, stars: 0 };
+  // 操作の説明を見たか（move＝ころがす・jump＝ジャンプ）と 穴の前の吹き出しを出した回数
+  const TKEY = 'meiro.tut';
+  const tutSeen = load(TKEY, { move: false, jump: false, hints: 0 });
+  const storeTut = () => { try { localStorage.setItem(TKEY, JSON.stringify(tutSeen)); } catch (e) {} };
+  const HINT_MAX = 3;   // 穴の前の「タップで ジャンプ」吹き出しは 最初の3回だけ
 
   // ---- 画面 ----
   const $ = (id) => document.getElementById(id);
@@ -43,6 +48,7 @@
   const MUSIC = window.MeiroMusic;
   function show(id) {
     screens.forEach((s) => { $(s).hidden = s !== id; });
+    if (id !== 'scrPlay') closeTut();
     // 音楽：タイトルと面えらびは title、遊ぶ画面は play（boss: true の面は戦いの曲 boss）。切りかえはクロスフェード
     MUSIC.setTrack(id === 'scrPlay' ? (G.stage && G.stage.boss ? 'boss' : 'play') : 'title');
     MUSIC.duck(false);
@@ -82,6 +88,8 @@
     paused: false, time: 0, pts: 0, anim: 0, falls: 0,
     tiltX: 0, tiltY: 0,
     lookX: 0, lookY: 0, blinkT: 2,
+    tut: null, tutPending: null,   // 操作の説明（phase 'tut' の間 玉は動かずタイムも止まる）
+    bubbleT: 0, bubbleLife: false, // 穴の前の吹き出し（残り秒・この1回で もう出したか）
   };
 
   function parseStage(i) {
@@ -111,7 +119,8 @@
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
-    G.phase = 'play';
+    G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false;
+    if (G.tut) { if (!G.tut.done) G.tutPending = G.tut.kind; closeTut(); } // 説明の途中でやり直し → もう一度出す
     if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
       G.phase = 'ready';
       orient.calibrate(P.CAL_MS);
@@ -124,10 +133,12 @@
     parseStage(i);
     show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings'].forEach((o) => overlay(o, false));
     G.falls = 0; G.paused = false;
+    closeTut();
+    G.tutPending = G.stage.tut && !tutSeen[G.stage.tut] ? G.stage.tut : null;
     if (settings.ctl === 'tilt') orient.begin();
     layout(); resetBall(true);
     $('playHint').textContent = G.stage.no + '．' + G.stage.name + '　' + G.stage.hint;
-    if (G.phase !== 'ready') toast(G.stage.no + '．' + G.stage.name, 1200);
+    if (G.phase !== 'ready' && !G.tutPending) toast(G.stage.no + '．' + G.stage.name, 1200);
   }
 
   // ---- 物理（1刻み） ----
@@ -148,8 +159,11 @@
       if (!waiting || G.anim > P.CAL_MS / 1000 + 0.8) { orient.cal = null; G.phase = 'play'; G.anim = 0; }
       return;
     }
+    if (G.phase === 'tut') { if (!G.paused) tutStep(dt); return; }
+    if (G.phase === 'play' && !G.paused && G.tutPending) { openTut(G.tutPending); return; } // まっすぐの基準をとったあとで 説明
     if (G.phase !== 'play' || G.paused) return;
     G.time += dt;
+    if (G.bubbleT > 0) G.bubbleT -= dt;
     let ax = 0, ay = 0;
     const onGround = G.air <= 0;
     if (onGround) {
@@ -184,6 +198,7 @@
     for (const h of G.pits) {
       if (Math.hypot(h.x - G.x, h.y - G.y) < P.PIT_R) { G.phase = 'fall'; G.fallAt = h; G.anim = 0; sfx('fall'); return; }
     }
+    jumpBubble();
     if (Math.hypot(G.goal.x - G.x, G.goal.y - G.y) < P.GOAL_R * 0.7) { G.phase = 'goalin'; G.anim = 0; sfx('goal'); return; }
     for (const h of G.holes) {
       if (!h.taken && Math.hypot(h.x - G.x, h.y - G.y) < P.SCORE_R) { h.taken = true; G.pts += h.pts; sfx('coin'); hud(); }
@@ -231,6 +246,11 @@
   }
 
   function jump() {
+    if (G.phase === 'tut') { // 説明の中：その場で ぴょんと とぶ → できた！
+      if (G.paused || G.air > 0 || G.tut.kind !== 'jump' || G.tut.done) return;
+      G.vx = G.vy = 0; G.air = P.JUMP_T; sfx('jump'); tutDone();
+      return;
+    }
     if (G.phase !== 'play' || G.paused || G.air > 0) return;
     let sp = Math.hypot(G.vx, G.vy);
     if (sp < P.JUMP_MINV) {
@@ -239,6 +259,107 @@
       if (d > 0.05) { G.vx = dx / d * P.JUMP_MINV; G.vy = dy / d * P.JUMP_MINV; }
     }
     G.air = P.JUMP_T; sfx('jump');
+  }
+
+  // ---- 操作の説明（チュートリアル） ----
+  // 面の tut（'move' / 'jump'）を初めて始めたとき、ゲームを止めて 図と言葉を出す。
+  // 読むだけでは閉じない：実際に ころがす（傾ける／なぞる／矢印キー）・ジャンプ（タップ／スペース）をすると「できた！」→ 始まる。
+  const ctlMode = () => (settings.ctl === 'tilt' && orient.ok ? 'tilt' : orient.hasTouch() ? 'drag' : 'pc');
+  const FIG = {
+    // 指がトンとタップ → 玉が穴をとびこえる
+    jump: (pc) => `<svg viewBox="0 0 220 130">
+      <rect x="4" y="96" width="212" height="12" rx="3" fill="#e8d6b0"/>
+      <ellipse cx="110" cy="99" rx="22" ry="7" fill="#1e140c" stroke="#6b5440" stroke-width="3"/>
+      <g class="tf-run"><g class="tf-hop"><circle cx="22" cy="86" r="11" fill="#f3e0b3" stroke="#8a6337" stroke-width="2.5"/>
+        <circle cx="19" cy="84" r="1.8" fill="#2b1a10"/><circle cx="27" cy="84" r="1.8" fill="#2b1a10"/></g></g>
+      ${pc ? `<g class="tf-key"><rect x="62" y="14" width="96" height="30" rx="7" fill="#fff8e8" stroke="#8e5a2b" stroke-width="3"/>
+        <text x="110" y="35" text-anchor="middle" font-size="15" font-weight="bold" fill="#4a3424">スペース</text></g>`
+      : `<circle class="tf-ripple" cx="110" cy="48" r="16" fill="none" stroke="#e0531f" stroke-width="3"/>
+        <g class="tf-tap"><path d="M102 48 q8 6 16 0 v-34 q0-8-8-8 q-8 0-8 8 z" fill="#ffd9b8" stroke="#8a5a3a" stroke-width="2.5"/>
+        <path d="M105 18 q5-4 10 0" fill="none" stroke="#8a5a3a" stroke-width="1.5"/></g>`}
+    </svg>`,
+    // 本体を左右に傾ける → 玉がころがる
+    tilt: () => `<svg viewBox="0 0 220 130"><g class="tf-phone">
+      <rect x="40" y="38" width="140" height="80" rx="12" fill="#d9a463" stroke="#8e5a2b" stroke-width="3"/>
+      <rect x="52" y="48" width="116" height="60" rx="4" fill="#f7f0dd"/>
+      <g class="tf-roll"><circle cx="110" cy="96" r="10" fill="#f3e0b3" stroke="#8a6337" stroke-width="2.5"/></g></g>
+      <path d="M30 26 q80-30 160 0" fill="none" stroke="#e0531f" stroke-width="3" stroke-dasharray="6 5"/>
+      <path d="M22 20 l10 10 l-14 2 z M198 20 l-10 10 l14 2 z" fill="#e0531f"/></svg>`,
+    // 画面を なぞる（指を左右に すべらせる）
+    drag: () => `<svg viewBox="0 0 220 130">
+      <circle cx="110" cy="78" r="44" fill="none" stroke="rgba(80,50,30,.35)" stroke-width="2.5"/>
+      <g class="tf-arrow"><path d="M60 78 h-16 M160 78 h16" stroke="#e0531f" stroke-width="3" stroke-linecap="round"/>
+      <path d="M40 78 l10 -7 v14 z M180 78 l-10 -7 v14 z" fill="#e0531f"/></g>
+      <g class="tf-slide"><circle cx="110" cy="78" r="9" fill="rgba(80,50,30,.4)"/>
+      <path d="M102 76 q8 6 16 0 v-34 q0-8-8-8 q-8 0-8 8 z" fill="#ffd9b8" stroke="#8a5a3a" stroke-width="2.5"/></g></svg>`,
+    // 矢印キー
+    pc: () => `<svg viewBox="0 0 220 130">${[[95, 24, '▲'], [55, 68, '◀'], [95, 68, '▼'], [135, 68, '▶']].map(([x, y, t], i) =>
+      `<g class="tf-arrow" style="animation-delay:${i * 0.3}s"><rect x="${x}" y="${y}" width="34" height="34" rx="6" fill="#fff8e8" stroke="#8e5a2b" stroke-width="3"/>
+      <text x="${x + 17}" y="${y + 23}" text-anchor="middle" font-size="15" fill="#4a3424">${t}</text></g>`).join('')}</svg>`,
+  };
+  const TUT_TEXT = {
+    move: {
+      tilt: ['本体を かたむけると\nころがる！', 'かたむけた ほうへ 玉が ころがるよ。かたむけて みよう'],
+      drag: ['画面を なぞると\nころがる！', '指を すべらせた向きに ころがるよ。なぞって みよう'],
+      pc: ['矢印キーで ころがる！', 'マウスの ドラッグでも いいよ。矢印キーを 押して みよう'],
+    },
+    jump: {
+      tilt: ['画面を タップすると\nジャンプ！', 'ジャンプで 穴を とびこえよう。画面を トンと タップして みよう'],
+      drag: ['画面を タップすると\nジャンプ！', 'なぞっている時は ほかの指で トン。画面を タップして みよう'],
+      pc: ['スペースキーで ジャンプ！', 'クリックでも とべるよ。ジャンプで 穴を とびこえよう。押して みよう'],
+    },
+  };
+  function openTut(kind) {
+    const mode = ctlMode();
+    G.tutPending = null;
+    G.tut = { kind, mode, done: false, hold: 0, t: 0 };
+    G.phase = 'tut'; G.vx = G.vy = 0;
+    $('tutFig').innerHTML = kind === 'jump' ? FIG.jump(mode === 'pc') : FIG[mode]();
+    const [msg, sub] = TUT_TEXT[kind][mode];
+    $('tutMsg').textContent = msg; $('tutSub').textContent = sub;
+    $('tutDone').hidden = true; $('tut').classList.remove('done'); $('tut').hidden = false;
+    $('tut').dataset.kind = kind; $('tut').dataset.mode = mode;
+  }
+  function tutStep(dt) {
+    const T = G.tut;
+    if (G.air > 0) { // その場ジャンプ
+      G.air -= dt;
+      G.z = G.air > 0 ? Math.sin(Math.PI * (1 - G.air / P.JUMP_T)) * P.JUMP_H : 0;
+      if (G.air <= 0) { G.air = 0; G.z = 0; }
+    }
+    if (!T.done) {
+      if (T.kind === 'move') { // しっかり（3割以上）傾けて 0.25 秒 → できた
+        T.hold = Math.hypot(G.tiltX, G.tiltY) > 0.3 ? T.hold + dt : 0;
+        G.lookX = G.tiltX; G.lookY = G.tiltY;
+        if (T.hold > 0.25) tutDone();
+      }
+      return;
+    }
+    T.t += dt;
+    if (T.t > 1.0 && G.air <= 0) { closeTut(); G.phase = 'play'; toast('スタート！', 700); }
+  }
+  function tutDone() {
+    G.tut.done = true;
+    tutSeen[G.tut.kind] = true; storeTut();
+    $('tutDone').hidden = false; $('tut').classList.add('done');
+    sfx('coin');
+  }
+  function closeTut() {
+    G.tut = null;
+    const el = $('tut'); if (el) el.hidden = true;
+  }
+  // 穴の手前の「タップで ジャンプ」吹き出し：ジャンプを教えた面から先・最初の数回だけ・1回の挑戦で1度
+  function jumpBubble() {
+    if (G.bubbleLife || tutSeen.hints >= HINT_MAX || !G.stage.jumpHint) return;
+    const sp = Math.hypot(G.vx, G.vy); if (sp < 0.8) return;
+    for (const h of G.pits) {
+      const dx = h.x - G.x, dy = h.y - G.y, d = Math.hypot(dx, dy);
+      if (d < 1.6 && d > P.PIT_R + P.R && (dx * G.vx + dy * G.vy) / (d * sp) > 0.8) {
+        G.bubbleLife = true; G.bubbleT = 1.8;
+        tutSeen.hints++; storeTut();
+        return;
+      }
+    }
   }
 
   // ---- クリア ----
@@ -435,6 +556,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.drawImage(boardCv, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (G.goal) LOOK.drawGoal(ctx, ox + G.goal.x * ts, oy + G.goal.y * ts, ts, t / 1000, L);
     G.holes.forEach((hh) => LOOK.drawScoreHole(ctx, ox + hh.x * ts, oy + hh.y * ts, ts, hh.pts, hh.taken, L));
     G.switches.forEach((k) => LOOK.drawSwitch(ctx, ox + k.x * ts, oy + k.y * ts, ts, G.doorsOpen, L));
     G.doors.forEach((d) => LOOK.drawDoor(ctx, ox + d.c * ts, oy + d.r * ts, ts, G.doorsOpen, L));
@@ -455,6 +577,8 @@
       G.blinkT -= 1 / 60; const blink = G.blinkT < 0.12; if (G.blinkT < 0) G.blinkT = 2 + Math.random() * 3;
       LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx: G.lookX, ly: G.lookY, mood, blink });
     }
+    // 穴の前の吹き出し
+    if (G.bubbleT > 0 && G.phase === 'play') drawBubble(bx, by - lift - r * 1.3, ctlMode() === 'pc' ? 'スペースで ジャンプ！' : 'タップで ジャンプ！', Math.min(1, G.bubbleT / 0.25));
     // なぞる操作の目じるし
     if (dragTilt) {
       const rc = $('stageWrap').getBoundingClientRect();
@@ -464,6 +588,21 @@
       ctx.fillStyle = 'rgba(80,50,30,.35)';
       ctx.beginPath(); ctx.arc(sx + G.tiltX * P.DRAG_PX / settings.sens, sy + G.tiltY * P.DRAG_PX / settings.sens, 10, 0, 7); ctx.fill();
     }
+  }
+
+  function drawBubble(x, y, text, a) {
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 20, h = 30;
+    const bx = Math.max(4, Math.min(lay.w - w - 4, x - w / 2)), by = Math.max(4, y - h - 8);
+    ctx.fillStyle = '#fffdf3'; ctx.strokeStyle = '#e0531f'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(bx + 10, by); ctx.arcTo(bx + w, by, bx + w, by + h, 10); ctx.arcTo(bx + w, by + h, bx, by + h, 10);
+    const tx = Math.max(bx + 14, Math.min(bx + w - 14, x));
+    ctx.lineTo(tx + 7, by + h); ctx.lineTo(tx, by + h + 8); ctx.lineTo(tx - 7, by + h);
+    ctx.arcTo(bx, by + h, bx, by, 10); ctx.arcTo(bx, by, bx + w, by, 10); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#4a3424'; ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
+    ctx.restore();
   }
 
   function hud() {
@@ -540,7 +679,7 @@
     list.appendChild(n);
   }
   function togglePause(on) {
-    if (G.phase !== 'play' && G.phase !== 'ready') return;
+    if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut') return;
     G.paused = on; overlay('ovPause', on);
   }
   let settingsBack = null;
@@ -567,12 +706,17 @@
     settings.level = b.dataset.lvl === '1'; storeSettings(); openSettings(settingsBack);
   }));
   $('setSens').addEventListener('input', (e) => { settings.sens = Number(e.target.value); storeSettings(); $('setSensVal').textContent = settings.sens.toFixed(1); });
+  $('btnTutAgain').addEventListener('click', () => {
+    tutSeen.move = false; tutSeen.jump = false; tutSeen.hints = 0; storeTut();
+    $('btnTutAgain').textContent = '1面・3面を始めると 出ます ✓';
+    setTimeout(() => { $('btnTutAgain').textContent = '操作の説明を もう一度見る'; }, 1800);
+  });
   $('btnSettingsClose').addEventListener('click', () => { overlay('ovSettings', false); if (settingsBack) settingsBack(); });
 
   $('btnStart').addEventListener('click', () => { renderSelect(); show('scrSelect'); });
   $('btnTitleSettings').addEventListener('click', () => openSettings(null));
   $('btnSelectBack').addEventListener('click', () => show('scrTitle'));
-  $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall' || G.phase === 'ready') { G.paused = false; overlay('ovPause', false); resetBall(true); } });
+  $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall' || G.phase === 'ready' || G.phase === 'tut') { G.paused = false; overlay('ovPause', false); resetBall(true); } });
   $('btnPause').addEventListener('click', () => togglePause(!G.paused));
   $('btnResume').addEventListener('click', () => togglePause(false));
   $('btnPauseRetry').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; resetBall(true); });
@@ -602,5 +746,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, settings, save, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
+  window.__meiro = { G, P, settings, save, tutSeen, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
 })();

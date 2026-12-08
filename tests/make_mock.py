@@ -31,7 +31,7 @@ async def main():
         names = {}
         for look in (1, 2, 3):
             await pg.goto(URL + f"?look={look}")
-            await pg.evaluate("localStorage.setItem('meiro.save',JSON.stringify({stages:{1:{best:1350,stars:7}}}))")
+            await pg.evaluate("localStorage.setItem('meiro.save',JSON.stringify({stages:{1:{best:1350,stars:7}}}));localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))")  # 操作の説明は出さない
             await pg.goto(URL + f"?look={look}")
             names[look] = await pg.evaluate("[MeiroLook.L.name, MeiroLook.L.note]")
             await pg.click("#btnStart")

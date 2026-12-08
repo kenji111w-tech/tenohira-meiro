@@ -18,6 +18,7 @@
 """
 import asyncio, os, sys, json, heapq, itertools
 from playwright.async_api import async_playwright
+NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
 from common import serve, ok, results, SHOTS, ROOT
 
 URL = serve() + "/index.html"
@@ -170,6 +171,7 @@ async def main():
     async with async_playwright() as p:
         br = await p.chromium.launch()
         ctx = await br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))

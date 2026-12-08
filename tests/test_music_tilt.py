@@ -15,6 +15,7 @@
 """
 import asyncio, os, sys
 from playwright.async_api import async_playwright
+NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
 from common import serve, ok, results
 
 URL = serve() + "/index.html"
@@ -31,6 +32,7 @@ async def main():
 
         # ---------- 音楽 ----------
         ctx = await br.new_context(viewport={"width": 390, "height": 844})
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
@@ -39,7 +41,7 @@ async def main():
         await pg.reload()
         i0 = await pg.evaluate("MeiroMusic.info()")
         await pg.click("h1")  # 最初のタップ
-        await pg.wait_for_function("MeiroMusic.info().playing==='title' && Object.keys(MeiroMusic.info().regions).length===2", timeout=15000)
+        await pg.wait_for_function("MeiroMusic.info().playing==='title' && MeiroMusic.info().regions.title && MeiroMusic.info().regions.play", timeout=15000)
         await pg.wait_for_timeout(500)
         i1 = await pg.evaluate("MeiroMusic.info()")
         ok("M1 タップ前は鳴らない・タップ後 title", (not i0["unlocked"]) and i0["playing"] is None and i1["playing"] == "title" and i1["state"] == "running",
@@ -120,6 +122,7 @@ async def main():
         # ---------- 傾きの基準 ----------
         SENSORS = ["accelerometer", "gyroscope", "magnetometer"]
         ctx = await br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2, permissions=SENSORS)
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
@@ -195,6 +198,7 @@ async def main():
 
         # K4 なぞる操作（タッチ端末）・PC は待たない
         ctx = await br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto(URL)
@@ -203,12 +207,14 @@ async def main():
         d1 = await pg.evaluate("[__meiro.G.phase, getComputedStyle(document.getElementById('btnLevel')).display]")
         await ctx.close()
         ctx = await br.new_context(viewport={"width": 390, "height": 844})
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         await pg.goto(URL); await pg.click("#btnStart"); await pg.click("[data-stage='1']")
         d2 = await pg.evaluate("[__meiro.G.phase, getComputedStyle(document.getElementById('btnLevel')).display]")
         # 傾きの来ないタッチ端末（ジャイロなし）：0.5 秒ほどで始まる
         await ctx.close()
         ctx = await br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, permissions=SENSORS)
+        await ctx.add_init_script(NO_TUT)
         pg = await ctx.new_page()
         await pg.goto(URL); await pg.click("#btnStart"); await pg.click("[data-stage='1']")
         if await pg.is_visible("#ovPermit"):

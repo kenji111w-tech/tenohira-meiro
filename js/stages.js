@@ -3,10 +3,11 @@
 // a 点数の穴10 / b 点数の穴50 / c 点数の穴100
 // > < ^ v 一方通行の床（矢印の向きにだけ通れる。上では矢印の向きに押される）
 // K スイッチ（乗ると D の扉が全部ひらく）/ D スイッチ扉（閉まっていると壁）
+// tut：その面を初めて始めたときに出す 操作の説明（'move'＝ころがす／'jump'＝ジャンプ。一度やれば次から出ない）
 // target：目標タイム（秒）。仮置き＝自動操作のクリア時間×1.6（tests/test_stages.py）
 window.MEIRO_STAGES = [
   {
-    no: 1, name: 'まっすぐの道', target: 12,
+    no: 1, name: 'まっすぐの道', target: 12, tut: 'move',
     hint: '傾けて ころがそう。落とし穴に気をつけて',
     map: [
       '#..G..#',
@@ -43,7 +44,7 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 3, name: '穴の列', target: 17,
+    no: 3, name: '穴の列', target: 17, tut: 'jump', jumpHint: true,   // ジャンプが初めて いる面
     hint: 'タップで ジャンプ。穴の列を とびこえよう',
     map: [
       '##.G.##',
