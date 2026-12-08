@@ -27,6 +27,22 @@
     TAP_MS: 250, MOVE_PX: 12,
     ONEWAY_ACC: 8,        // 一方通行の床：上にいる間 矢印の向きに押す（いちばん傾けた 7 より少し強い）
     SWITCH_R: 0.38,       // スイッチ：玉の中心がこの内に入ると 扉が開く
+    // ---- 仕かけ（12/08 午後。仕組みだけ。今の30面には まだ出ていない） ----
+    MAG_RANGE: 2.5,       // 磁石（M 引く／N はね返す）：この距離まで 鉄球に 力（中心で MAG_ACC、ふちで0）
+    MAG_ACC: 14,
+    MAG_CATCH: 0.3,       // 引く磁石の中心から この内に入ると くっついて 失敗（スタートへ）
+    FAN_L: 1.3, FAN_HALF: 0.08, FAN_SPD: 1.4, FAN_KICK: 3, // 回る羽根（F 1本／+ 十字）：腕の長さ・太さの半分・回る速さ(rad/秒)・はじく速さ
+    PISTON_T: 2.4, PISTON_V: 7, // ピストン（P）：1回り2.4秒（1.2秒休む→0.15秒で出る→0.45秒そのまま→0.6秒でもどる）・押し出す速さ
+    ICE_GRIP: 0.35, ICE_DAMP: 0.02, // すべる床（~）：傾きの効き 35%・抵抗 0.02
+    BUMP_E: 1.0, BUMP_KICK: 5,  // 三角バンパー（1 2 3 4）：ななめの面で 当たった速さ×1.0 か 5 の大きいほうで はじく
+    WARP_R: 0.3, WARP_OUT: 0.55, // ワープ（W X Y Z が2つずつ）：中心から0.3で ペアへ。出た穴から0.55はなれるまで もう一度は入らない
+    TRAP_T: 3.0, TRAP_OPEN: 1.0, TRAP_WARN: 0.5, // 開閉床（T／t は半分ずれ）：3秒ごと 最後の1秒 穴が開く（その前0.5秒 点滅）
+  };
+  const BUMPERS = { // 三角バンパー：三角の頂点（マスの中の位置）と ななめの面の外向き
+    '1': { v: [[0, 0], [1, 0], [0, 1]], n: [1, 1] },   // ◤
+    '2': { v: [[0, 0], [1, 0], [1, 1]], n: [-1, 1] },  // ◥
+    '3': { v: [[0, 0], [0, 1], [1, 1]], n: [1, -1] },  // ◣
+    '4': { v: [[1, 0], [1, 1], [0, 1]], n: [-1, -1] }, // ◢
   };
   const ARROWS = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], 'v': [0, 1] };
 
@@ -84,6 +100,9 @@
       if (kind === 'coin') { tone(990, 990, 0.08, 'square', 0.05, 0); tone(1320, 1320, 0.15, 'square', 0.05, 0.07); }
       if (kind === 'fall') tone(500, 60, 0.5, 'sawtooth', 0.06, 0);
       if (kind === 'switch') { tone(440, 440, 0.06, 'square', 0.05, 0); tone(660, 880, 0.18, 'triangle', 0.08, 0.06); }
+      if (kind === 'clunk') { tone(160, 70, 0.18, 'square', 0.1, 0); tone(900, 300, 0.06, 'triangle', 0.06, 0); }
+      if (kind === 'warp') { tone(300, 1400, 0.22, 'sine', 0.08, 0); tone(600, 2000, 0.18, 'sine', 0.04, 0.05); }
+      if (kind === 'boing') tone(260, 520, 0.12, 'triangle', 0.1, 0);
       if (kind === 'goal') [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.1, i * 0.09));
     } catch (e) {}
   }
@@ -127,6 +146,7 @@
     const st = practice || STAGES[i];
     G.si = practice ? -1 : i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
     G.pits = []; G.holes = []; G.goal = null; G.arrows = []; G.switches = []; G.doors = [];
+    G.magnets = []; G.fans = []; G.pistons = []; G.bumpers = []; G.warps = []; G.traps = []; G.ice = false;
     st.map.forEach((row, r) => [...row].forEach((ch, c) => {
       const p = { x: c + 0.5, y: r + 0.5 };
       if (ch === 'S') G.start = p;
@@ -135,13 +155,26 @@
       if (ARROWS[ch]) G.arrows.push({ c, r, d: ARROWS[ch] });
       if (ch === 'K') G.switches.push(p);
       if (ch === 'D') G.doors.push({ c, r });
+      if (ch === 'M' || ch === 'N') G.magnets.push(Object.assign(p, { pull: ch === 'M' }));
+      if (ch === 'F' || ch === '+') G.fans.push(Object.assign(p, { arms: ch === 'F' ? 2 : 4 }));
+      if (ch === 'P') G.pistons.push({ c, r });
+      if (BUMPERS[ch]) G.bumpers.push({ c, r, b: BUMPERS[ch] });
+      if ('WXYZ'.includes(ch)) G.warps.push(Object.assign(p, { id: ch }));
+      if (ch === 'T' || ch === 't') G.traps.push(Object.assign(p, { off: ch === 't' ? P.TRAP_T / 2 : 0 }));
+      if (ch === '~') G.ice = true;
       if (ch === 'a' || ch === 'b' || ch === 'c') G.holes.push(Object.assign(p, { pts: { a: 10, b: 50, c: 100 }[ch], taken: false }));
     }));
+    // ワープの ペア・ピストンの向き（となりの 床のほうへ出る）
+    G.warps.forEach((w) => { w.to = G.warps.find((o) => o !== w && o.id === w.id) || w; });
+    G.pistons.forEach((pp) => {
+      const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const ch = (st.map[pp.r + dy] || '')[pp.c + dx]; return ch && ch !== '#' && ch !== 'P'; });
+      pp.d = d || [0, 1];
+    });
   }
   const isWall = (c, r) => {
     if (r < 0 || c < 0 || r >= G.rows || c >= G.cols) return true;
     const ch = G.stage.map[r][c];
-    return ch === '#' || (ch === 'D' && !G.doorsOpen);
+    return ch === '#' || ch === 'P' || (ch === 'D' && !G.doorsOpen);
   };
   const tileAt = (x, y) => { const c = Math.floor(x), r = Math.floor(y); return r < 0 || c < 0 || r >= G.rows || c >= G.cols ? '#' : G.stage.map[r][c]; };
 
@@ -150,7 +183,7 @@
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
-    G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false;
+    G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null;
     if (G.tut) { if (!G.tut.done) G.tutPending = G.tut.kind; closeTut(); } // 説明の途中でやり直し → もう一度出す
     if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
       G.phase = 'ready';
@@ -202,8 +235,11 @@
     let ax = 0, ay = 0;
     const B = G.ball;
     const onGround = G.air <= 0;
+    const onIce = G.ice && onGround && tileAt(G.x, G.y) === '~';
+    const pits = G.traps.length ? G.pits.concat(G.traps.filter(trapOpen)) : G.pits;
     if (onGround) {
-      ax = G.tiltX * B.acc; ay = G.tiltY * B.acc;
+      const grip = onIce ? P.ICE_GRIP : 1; // すべる床：傾きが 効きにくい
+      ax = G.tiltX * B.acc * grip; ay = G.tiltY * B.acc * grip;
       // 一方通行の床：矢印の向きに押される（鉄球は 押されにくい）
       const ar = ARROWS[tileAt(G.x, G.y)];
       if (ar) { ax += ar[0] * P.ONEWAY_ACC * B.arrow; ay += ar[1] * P.ONEWAY_ACC * B.arrow; }
@@ -212,17 +248,25 @@
         const dx = h.x - G.x, dy = h.y - G.y, d = Math.hypot(dx, dy);
         if (d < R + P.R * P.PULL && d > 1e-4) { ax += dx / d * P.PULL_ACC; ay += dy / d * P.PULL_ACC; }
       };
-      G.pits.forEach((h) => pull(h, P.PIT_R));
+      pits.forEach((h) => pull(h, P.PIT_R));
       pull(G.goal, P.GOAL_R);
     }
+    // 磁石：鉄球だけ（M＝引く／N＝はね返す）。近いほど強い（空中でも）
+    if (B.magnet) for (const m of G.magnets) {
+      const dx = m.x - G.x, dy = m.y - G.y, d = Math.hypot(dx, dy);
+      if (d >= P.MAG_RANGE || d < 1e-4) continue;
+      const k = P.MAG_ACC * (1 - d / P.MAG_RANGE) * (m.pull ? 1 : -1);
+      ax += dx / d * k; ay += dy / d * k;
+    }
     G.vx += ax * dt; G.vy += ay * dt;
-    const damp = onGround ? B.damp : 0;
+    const damp = onGround ? (onIce ? Math.min(B.damp, P.ICE_DAMP) : B.damp) : 0;
     const f = Math.exp(-damp * dt); G.vx *= f; G.vy *= f;
     const sp = Math.hypot(G.vx, G.vy);
     if (sp > B.vmax) { G.vx *= B.vmax / sp; G.vy *= B.vmax / sp; }
     const px = G.x, py = G.y;
     G.x += G.vx * dt; G.y += G.vy * dt;
     oneWayGates(px, py);
+    machines();
     collide();
     if (G.air > 0) {
       G.air -= dt;
@@ -230,9 +274,21 @@
       if (G.air <= 0) { G.air = 0; G.z = 0; }
       return;
     }
-    // 落とし穴・ゴール・点数の穴
-    for (const h of G.pits) {
+    // 落とし穴（開いている開閉床も）・ゴール・点数の穴
+    G.fallKind = 'pit';
+    for (const h of pits) {
       if (Math.hypot(h.x - G.x, h.y - G.y) < P.PIT_R) { G.phase = 'fall'; G.fallAt = h; G.anim = 0; sfx('fall'); return; }
+    }
+    // 引く磁石の まん中に くっついたら 失敗（スタートへ）
+    if (B.magnet) for (const m of G.magnets) {
+      if (m.pull && Math.hypot(m.x - G.x, m.y - G.y) < P.MAG_CATCH) { G.phase = 'fall'; G.fallKind = 'magnet'; G.fallAt = m; G.anim = 0; sfx('clunk'); toast('磁石に くっついた！', 900); return; }
+    }
+    // ワープ：入ると ペアの穴から出る（速さは そのまま）。出た穴から はなれるまで もう一度は入らない
+    if (G.warpLock && Math.hypot(G.warpLock.x - G.x, G.warpLock.y - G.y) > P.WARP_OUT) G.warpLock = null;
+    for (const w of G.warps) {
+      if (w !== G.warpLock && w.to !== w && Math.hypot(w.x - G.x, w.y - G.y) < P.WARP_R) {
+        G.x = w.to.x; G.y = w.to.y; G.warpLock = w.to; sfx('warp'); break;
+      }
     }
     jumpBubble();
     if (Math.hypot(G.goal.x - G.x, G.goal.y - G.y) < P.GOAL_R * 0.7) { G.phase = 'goalin'; G.anim = 0; sfx('goal'); return; }
@@ -260,6 +316,102 @@
         if (dy > 0 && py >= line && G.y < line) { G.y = line; if (G.vy < 0) G.vy = -G.vy * G.ball.bounce; }
         if (dy < 0 && py <= line && G.y > line) { G.y = line; if (G.vy > 0) G.vy = -G.vy * G.ball.bounce; }
       }
+    }
+  }
+
+  // 開閉床が 開いているか（3秒ごと 最後の1秒）。warn：もうすぐ開く（点滅）
+  const trapPhase = (tr) => (G.time + tr.off) % P.TRAP_T;
+  const trapOpen = (tr) => trapPhase(tr) >= P.TRAP_T - P.TRAP_OPEN;
+  // ピストンの出ぐあい 0〜1 と 出ている途中か
+  function pistonExt(t) {
+    const u = t % P.PISTON_T;
+    if (u < 1.2) return [0, false];
+    if (u < 1.35) return [(u - 1.2) / 0.15, true];
+    if (u < 1.8) return [1, false];
+    return [1 - (u - 1.8) / 0.6, false];
+  }
+  const fanAngle = (f) => G.time * P.FAN_SPD;
+  // 玉を 点 (qx,qy) から 押し出す（当たっていれば true）。mv＝当たった物の その点の速さ、kick＝はじく速さ
+  function pushOut(qx, qy, rad, mvx, mvy, e, kick) {
+    let dx = G.x - qx, dy = G.y - qy, d = Math.hypot(dx, dy);
+    if (d >= rad) return false;
+    if (d < 1e-6) { dx = mvx || 0; dy = mvy || -1; d = Math.hypot(dx, dy) || 1; }
+    const nx = dx / d, ny = dy / d;
+    G.x = qx + nx * rad; G.y = qy + ny * rad;
+    const rvn = (G.vx - mvx) * nx + (G.vy - mvy) * ny;
+    if (rvn < 0) { G.vx -= (1 + e) * rvn * nx; G.vy -= (1 + e) * rvn * ny; }
+    const out = (G.vx - mvx) * nx + (G.vy - mvy) * ny;
+    if (kick > out) { G.vx += (kick - out) * nx; G.vy += (kick - out) * ny; }
+    return true;
+  }
+  const segClosest = (x, y, ax, ay, bx, by) => {
+    const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
+    return [ax + vx * t, ay + vy * t];
+  };
+  // 動く仕かけ：回る羽根・ピストン・三角バンパー
+  function machines() {
+    const B = G.ball;
+    // 回る羽根（低い棒：ジャンプ中は 下を とおりすぎる）
+    if (G.air <= 0) for (const f of G.fans) {
+      const a0 = fanAngle(f);
+      for (let k = 0; k < f.arms; k++) {
+        const a = a0 + k * Math.PI * 2 / f.arms;
+        const [qx, qy] = segClosest(G.x, G.y, f.x, f.y, f.x + Math.cos(a) * P.FAN_L, f.y + Math.sin(a) * P.FAN_L);
+        const mvx = -(qy - f.y) * P.FAN_SPD, mvy = (qx - f.x) * P.FAN_SPD; // 棒の その点の速さ
+        if (pushOut(qx, qy, P.R + P.FAN_HALF, mvx, mvy, B.bounce, P.FAN_KICK * B.push)) sfx('bump');
+      }
+    }
+    // ピストン：となりの床へ 押し板が出る（押し板は 壁と同じ。出る途中に当たると 押し出される）
+    if (G.pistons.length) {
+      const [ext, moving] = pistonExt(G.time);
+      if (ext > 0) for (const pp of G.pistons) {
+        const [dx, dy] = pp.d, len = ext * 0.9;
+        // 押し板の四角（マスの中 0.1〜0.9 の幅）
+        let x0, x1, y0, y1;
+        if (dx) { x0 = dx > 0 ? pp.c + 1 : pp.c - len; x1 = dx > 0 ? pp.c + 1 + len : pp.c; y0 = pp.r + 0.1; y1 = pp.r + 0.9; }
+        else { y0 = dy > 0 ? pp.r + 1 : pp.r - len; y1 = dy > 0 ? pp.r + 1 + len : pp.r; x0 = pp.c + 0.1; x1 = pp.c + 0.9; }
+        const qx = Math.max(x0, Math.min(G.x, x1)), qy = Math.max(y0, Math.min(G.y, y1));
+        const inside = qx === G.x && qy === G.y;
+        if (inside) { // 中に入りこんだ → 押し板の先へ
+          if (dx) G.x = (dx > 0 ? x1 : x0) + dx * P.R; else G.y = (dy > 0 ? y1 : y0) + dy * P.R;
+        }
+        if (inside || pushOut(qx, qy, P.R, 0, 0, B.bounce, 0)) {
+          const along = G.vx * dx + G.vy * dy, want = moving ? P.PISTON_V * B.push : 0;
+          if (moving && along < want) { G.vx += (want - along) * dx; G.vy += (want - along) * dy; sfx('bump'); }
+        }
+      }
+    }
+    // 三角バンパー：ななめの面は 強く はじく・ほかの2辺は 木の壁と同じ
+    for (const bp of G.bumpers) {
+      if (Math.abs(G.x - bp.c - 0.5) > 1 || Math.abs(G.y - bp.r - 0.5) > 1) continue;
+      const v = bp.b.v.map(([x, y]) => [bp.c + x, bp.r + y]);
+      const nl = Math.SQRT1_2, hx = bp.b.n[0] * nl, hy = bp.b.n[1] * nl;
+      // ななめの辺は 直角でない2頂点を結ぶ辺（法線と 同じ向きの側）
+      let best = null;
+      for (let k = 0; k < 3; k++) {
+        const A = v[k], C = v[(k + 1) % 3];
+        const [qx, qy] = segClosest(G.x, G.y, A[0], A[1], C[0], C[1]);
+        const d = Math.hypot(G.x - qx, G.y - qy);
+        const hyp = A[0] !== C[0] && A[1] !== C[1];
+        if (!best || d < best.d) best = { d, qx, qy, hyp };
+      }
+      // 三角の中に入っていたら ななめの面の外へ
+      const hypLine = v.filter((q, k) => { const C = v[(k + 1) % 3]; return q[0] !== C[0] && q[1] !== C[1]; })[0];
+      const inTri = (() => { const sd = (p1, p2) => (G.x - p2[0]) * (p1[1] - p2[1]) - (p1[0] - p2[0]) * (G.y - p2[1]);
+        const d1 = sd(v[0], v[1]), d2 = sd(v[1], v[2]), d3 = sd(v[2], v[0]);
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); })();
+      if (inTri) {
+        const off = (G.x - hypLine[0]) * hx + (G.y - hypLine[1]) * hy; // 負＝中
+        G.x += (P.R - off) * hx; G.y += (P.R - off) * hy;
+        best = { d: P.R, hyp: true };
+      } else if (best.d >= P.R) continue;
+      if (best.hyp) {
+        if (!inTri) { G.x = best.qx + (G.x - best.qx) / best.d * P.R; G.y = best.qy + (G.y - best.qy) / best.d * P.R; }
+        const vn = G.vx * hx + G.vy * hy;
+        const out = Math.max(vn < 0 ? -vn * P.BUMP_E : 0, P.BUMP_KICK * B.push);
+        if (vn < out) { G.vx += (out - vn) * hx; G.vy += (out - vn) * hy; sfx('boing'); }
+      } else pushOut(best.qx, best.qy, P.R, 0, 0, B.bounce, 0);
     }
   }
 
@@ -662,9 +814,16 @@
     G.holes.forEach((hh) => LOOK.drawScoreHole(ctx, ox + hh.x * ts, oy + hh.y * ts, ts, hh.pts, hh.taken, L));
     G.switches.forEach((k) => LOOK.drawSwitch(ctx, ox + k.x * ts, oy + k.y * ts, ts, G.doorsOpen, L));
     G.doors.forEach((d) => LOOK.drawDoor(ctx, ox + d.c * ts, oy + d.r * ts, ts, G.doorsOpen, L));
+    // 仕かけ
+    const ts1 = t / 1000;
+    G.traps.forEach((tr) => { const ph = trapPhase(tr); LOOK.drawTrap(ctx, ox + tr.x * ts, oy + tr.y * ts, ts, trapOpen(tr) ? 1 : ph >= P.TRAP_T - P.TRAP_OPEN - P.TRAP_WARN ? 0.5 : 0, ts1, L); });
+    G.warps.forEach((w) => LOOK.drawWarp(ctx, ox + w.x * ts, oy + w.y * ts, ts, ts1, w.id));
+    G.magnets.forEach((m) => LOOK.drawMagnet(ctx, ox + m.x * ts, oy + m.y * ts, ts, m.pull, G.ball.magnet, ts1));
+    if (G.pistons.length) { const [ext] = pistonExt(G.time); G.pistons.forEach((pp) => LOOK.drawPiston(ctx, ox + pp.c * ts, oy + pp.r * ts, ts, pp.d, ext, L)); }
+    G.fans.forEach((f) => LOOK.drawFan(ctx, ox + f.x * ts, oy + f.y * ts, ts, fanAngle(f), f.arms, P.FAN_L, L));
     // 玉
     let r = P.R * ts, bx = ox + G.x * ts, by = oy + G.y * ts, scale = 1, mood = 'normal';
-    if (G.phase === 'fall') { scale = Math.max(0, 1 - G.anim / 0.45); mood = 'fall'; }
+    if (G.phase === 'fall') { scale = G.fallKind === 'magnet' ? 1 : Math.max(0, 1 - G.anim / 0.45); mood = 'fall'; }
     if (G.phase === 'goalin' || G.phase === 'clear') { scale = Math.max(0.55, 1 - G.anim * 0.6); mood = 'happy'; }
     if (G.air > 0) mood = 'jump';
     const lift = G.z * ts;

@@ -166,6 +166,33 @@
       if (map[r][c] === 'v') ctx.fillRect(x, y + ts - e, ts, e);
       if (map[r][c] === '^') ctx.fillRect(x, y, ts, e);
     }
+    // すべる床（~）：水色の氷の板と 光の すじ
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (map[r][c] !== '~') continue;
+      const x = ox + c * ts, y = oy + r * ts;
+      const ig = ctx.createLinearGradient(x, y, x + ts, y + ts); ig.addColorStop(0, '#e6f7ff'); ig.addColorStop(1, '#a9dcf2');
+      ctx.fillStyle = ig; ctx.fillRect(x, y, ts + 0.5, ts + 0.5);
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = Math.max(1.5, ts * 0.05); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x + ts * 0.2, y + ts * 0.45); ctx.lineTo(x + ts * 0.45, y + ts * 0.2);
+      ctx.moveTo(x + ts * 0.5, y + ts * 0.8); ctx.lineTo(x + ts * 0.8, y + ts * 0.5); ctx.stroke();
+    }
+    // 三角バンパー（1 ◤ 2 ◥ 3 ◣ 4 ◢）：ななめの面は 赤いゴムの帯
+    const TRI = { '1': [[0, 0], [1, 0], [0, 1]], '2': [[0, 0], [1, 0], [1, 1]], '3': [[0, 0], [0, 1], [1, 1]], '4': [[1, 0], [1, 1], [0, 1]] };
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const v = TRI[map[r][c]]; if (!v) continue;
+      const pt = (q) => [ox + (c + q[0]) * ts, oy + (r + q[1]) * ts];
+      ctx.fillStyle = 'rgba(40,20,5,.25)'; ctx.beginPath(); v.forEach((q, i) => { const [x, y] = pt(q); ctx[i ? 'lineTo' : 'moveTo'](x + ts * 0.08, y + ts * 0.1); }); ctx.fill();
+      ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = '#8a5a1a'; ctx.lineWidth = Math.max(1, ts * 0.04);
+      ctx.beginPath(); v.forEach((q, i) => { const [x, y] = pt(q); ctx[i ? 'lineTo' : 'moveTo'](x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+      for (let k = 0; k < 3; k++) { // ななめの辺
+        const A = v[k], C = v[(k + 1) % 3]; if (A[0] === C[0] || A[1] === C[1]) continue;
+        const [x0, y0] = pt(A), [x1, y1] = pt(C);
+        ctx.strokeStyle = '#e0412c'; ctx.lineWidth = Math.max(3, ts * 0.14); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x0 + (x1 - x0) * 0.08, y0 + (y1 - y0) * 0.08); ctx.lineTo(x1 - (x1 - x0) * 0.08, y1 - (y1 - y0) * 0.08); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = Math.max(1, ts * 0.04);
+        ctx.beginPath(); ctx.moveTo(x0 + (x1 - x0) * 0.15, y0 + (y1 - y0) * 0.15); ctx.lineTo(x1 - (x1 - x0) * 0.15, y1 - (y1 - y0) * 0.15); ctx.stroke();
+      }
+    }
     // 壁の影
     ctx.fillStyle = 'rgba(40,20,5,.28)';
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isWall(c, r)) ctx.fillRect(ox + c * ts + ts * 0.12, oy + r * ts + ts * 0.14, ts, ts);
@@ -392,7 +419,116 @@
     ctx.restore();
   }
 
+  // ---- 仕かけ（毎回かく） ----
+  // 磁石：M（引く）は赤い U の字、N（はね返す）は青。鉄球の時だけ 力の輪が 動く
+  function drawMagnet(ctx, cx, cy, ts, pull, active, t) {
+    const col = pull ? '#d8322a' : '#2f6fd0';
+    ctx.save();
+    if (active) { // 力のとどく輪（引く＝内へ・はね返す＝外へ 動く）
+      for (let k = 0; k < 3; k++) {
+        let f = ((t * 0.6 + k / 3) % 1); if (pull) f = 1 - f;
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.35 * (1 - Math.abs(f - 0.5) * 2) + 0.05; ctx.lineWidth = Math.max(1, ts * 0.04);
+        ctx.beginPath(); ctx.arc(cx, cy, ts * (0.4 + f * 2.1), 0, 7); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.arc(cx + ts * 0.05, cy + ts * 0.07, ts * 0.36, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ece6d6'; ctx.strokeStyle = '#6b6258'; ctx.lineWidth = Math.max(1, ts * 0.04);
+    ctx.beginPath(); ctx.arc(cx, cy, ts * 0.36, 0, 7); ctx.fill(); ctx.stroke();
+    // U の字の磁石
+    ctx.lineCap = 'butt'; ctx.strokeStyle = col; ctx.lineWidth = ts * 0.13;
+    ctx.beginPath(); ctx.arc(cx, cy + ts * 0.02, ts * 0.17, 0, Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - ts * 0.17, cy + ts * 0.02); ctx.lineTo(cx - ts * 0.17, cy - ts * 0.16);
+    ctx.moveTo(cx + ts * 0.17, cy + ts * 0.02); ctx.lineTo(cx + ts * 0.17, cy - ts * 0.16); ctx.stroke();
+    ctx.strokeStyle = '#d9d9d9'; ctx.lineWidth = ts * 0.13;
+    ctx.beginPath(); ctx.moveTo(cx - ts * 0.17, cy - ts * 0.16); ctx.lineTo(cx - ts * 0.17, cy - ts * 0.26);
+    ctx.moveTo(cx + ts * 0.17, cy - ts * 0.16); ctx.lineTo(cx + ts * 0.17, cy - ts * 0.26); ctx.stroke();
+    // しるし（引く ＝ ⇥⇤ ／ はね返す ＝ ⇤⇥）
+    ctx.fillStyle = col; ctx.font = `bold ${Math.round(ts * 0.2)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(pull ? '引' : '反', cx, cy - ts * 0.02);
+    ctx.restore();
+  }
+  // 回る羽根：真ちゅうの棒（arms 本＝2 で1本の棒、4 で十字）と まん中の軸
+  function drawFan(ctx, cx, cy, ts, ang, arms, len, L) {
+    ctx.save(); ctx.lineCap = 'round';
+    for (const [col, w, dx] of [['rgba(30,15,5,.25)', 0.2, 0.07], ['#7a4f22', 0.2, 0], ['#d9a441', 0.12, 0]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = ts * w;
+      for (let k = 0; k < arms; k++) {
+        const a = ang + k * Math.PI * 2 / arms;
+        ctx.beginPath(); ctx.moveTo(cx + dx * ts, cy + dx * ts * 1.2); ctx.lineTo(cx + dx * ts + Math.cos(a) * len * ts, cy + dx * ts * 1.2 + Math.sin(a) * len * ts); ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#5b3a1a'; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.14, 0, 7); ctx.fill();
+    ctx.fillStyle = '#f3d27a'; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.07, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  // ピストン：鉄の箱（マス x,y）から d の向きへ 押し板が ext（0〜1）出る
+  function drawPiston(ctx, x, y, ts, d, ext, L) {
+    ctx.save();
+    const [dx, dy] = d, len = ext * 0.9 * ts;
+    // 棒と押し板
+    if (len > 0.5) {
+      const cx = x + ts / 2 + dx * ts / 2, cy = y + ts / 2 + dy * ts / 2;
+      ctx.fillStyle = '#9aa0a8';
+      if (dx) ctx.fillRect(Math.min(cx, cx + dx * len), cy - ts * 0.08, Math.abs(len), ts * 0.16);
+      else ctx.fillRect(cx - ts * 0.08, Math.min(cy, cy + dy * len), ts * 0.16, Math.abs(len));
+      const hx = cx + dx * len, hy = cy + dy * len, pw = ts * 0.8, ph = ts * 0.16;
+      ctx.fillStyle = '#c8492f'; ctx.strokeStyle = '#5a1d10'; ctx.lineWidth = Math.max(1, ts * 0.03);
+      if (dx) { ctx.fillRect(hx - (dx > 0 ? ph : 0), hy - pw / 2, ph, pw); ctx.strokeRect(hx - (dx > 0 ? ph : 0), hy - pw / 2, ph, pw); }
+      else { ctx.fillRect(hx - pw / 2, hy - (dy > 0 ? ph : 0), pw, ph); ctx.strokeRect(hx - pw / 2, hy - (dy > 0 ? ph : 0), pw, ph); }
+    }
+    // 鉄の箱
+    const g = ctx.createLinearGradient(x, y, x + ts, y + ts); g.addColorStop(0, '#c3c8cf'); g.addColorStop(1, '#5e646c');
+    ctx.fillStyle = g; ctx.fillRect(x, y, ts, ts);
+    ctx.strokeStyle = '#33373d'; ctx.lineWidth = Math.max(1, ts * 0.05); ctx.strokeRect(x + 1, y + 1, ts - 2, ts - 2);
+    // 黄と黒の しま（出る向きの 辺）
+    ctx.save(); ctx.beginPath();
+    const e = ts * 0.18;
+    if (dx > 0) ctx.rect(x + ts - e, y, e, ts); else if (dx < 0) ctx.rect(x, y, e, ts); else if (dy > 0) ctx.rect(x, y + ts - e, ts, e); else ctx.rect(x, y, ts, e);
+    ctx.clip(); ctx.fillStyle = '#f5c518'; ctx.fillRect(x, y, ts, ts);
+    ctx.strokeStyle = '#222'; ctx.lineWidth = ts * 0.08;
+    for (let k = -2; k < 6; k++) { ctx.beginPath(); ctx.moveTo(x + k * ts * 0.25, y); ctx.lineTo(x + k * ts * 0.25 + ts, y + ts); ctx.stroke(); }
+    ctx.restore();
+    // 向きの 三角
+    ctx.fillStyle = '#2b2f35'; ctx.save(); ctx.translate(x + ts / 2, y + ts / 2); ctx.rotate(Math.atan2(dy, dx));
+    ctx.beginPath(); ctx.moveTo(ts * 0.18, 0); ctx.lineTo(-ts * 0.1, -ts * 0.15); ctx.lineTo(-ts * 0.1, ts * 0.15); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.restore();
+  }
+  // ワープ：紫のうず（ペアは 同じ文字の色）
+  const WARP_COL = { W: '#8e44ec', X: '#e0408a', Y: '#1aa6a6', Z: '#e08a1a' };
+  function drawWarp(ctx, cx, cy, ts, t, id) {
+    const col = WARP_COL[id] || '#8e44ec', r = ts * 0.4;
+    ctx.save();
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, '#120624'); g.addColorStop(0.7, col); g.addColorStop(1, hexA(col, 0.2));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = Math.max(1, ts * 0.04);
+    for (let k = 0; k < 3; k++) {
+      const a = t * 3 + k * Math.PI * 2 / 3;
+      ctx.beginPath(); ctx.arc(cx, cy, r * 0.65, a, a + 1.4); ctx.stroke();
+    }
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, ts * 0.06); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(id, cx, cy + 1);
+    ctx.restore();
+  }
+  // 開閉床：state 0＝閉じている（板）・0.5＝もうすぐ開く（点滅）・1＝開いている（穴）
+  function drawTrap(ctx, cx, cy, ts, state, t, L) {
+    const x = cx - ts / 2, y = cy - ts / 2;
+    ctx.save();
+    if (state === 1) { holeAt(ctx, cx, cy, ts * 0.42, L, 'pit'); }
+    else {
+      ctx.fillStyle = '#b98a54'; ctx.fillRect(x + ts * 0.06, y + ts * 0.06, ts * 0.88, ts * 0.88);
+      ctx.strokeStyle = '#6b4520'; ctx.lineWidth = Math.max(1, ts * 0.04); ctx.strokeRect(x + ts * 0.06, y + ts * 0.06, ts * 0.88, ts * 0.88);
+      ctx.beginPath(); ctx.moveTo(cx, y + ts * 0.06); ctx.lineTo(cx, y + ts * 0.94); ctx.stroke(); // 2枚の とびら
+      if (state === 0.5 && Math.sin(t * 20) > 0) { ctx.fillStyle = 'rgba(230,60,30,.45)'; ctx.fillRect(x + ts * 0.06, y + ts * 0.06, ts * 0.88, ts * 0.88); }
+    }
+    // まわりの しま（開閉床の しるし）
+    ctx.strokeStyle = '#e0531f'; ctx.setLineDash([ts * 0.12, ts * 0.08]); ctx.lineWidth = Math.max(1, ts * 0.04);
+    ctx.strokeRect(x + ts * 0.03, y + ts * 0.03, ts * 0.94, ts * 0.94); ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWarp, drawTrap };
 })();
