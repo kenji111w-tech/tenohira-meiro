@@ -18,7 +18,7 @@
 """
 import asyncio, os, sys, json, heapq, itertools
 from playwright.async_api import async_playwright
-NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
+NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}));localStorage.setItem('meiro.balls',JSON.stringify({seen:{iron:true,rubber:true,ice:true}}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
 from common import serve, ok, results, SHOTS, ROOT
 
 URL = serve() + "/index.html"
@@ -289,6 +289,7 @@ async def main():
             if r["out"] or r["n"] != len(stages) or not (vis and en) or r["h"] < 44: bad.append((w, r, vis, en))
             print(f"  面えらび {w}幅: 列{r['cols']} ボタン {r['w']}×{r['h']}px", flush=True)
             await pg.click(last); await pg.wait_for_timeout(200)
+            if await pg.is_visible("#ovBall"): await pg.click("[data-ball='wood']"); await pg.wait_for_timeout(200)  # 30面までクリア済み＝玉えらびが出る
             if await pg.evaluate("__meiro.G.stage.no") != len(stages): bad.append((w, "最後の面が始まらない"))
             await pg.screenshot(path=f"{SHOTS}/a4-play-last-{w}.png")
         ok("A4 面えらび 30面：320/390/430 幅で はみ出さない・最後まで押せる", not bad, bad[:3])

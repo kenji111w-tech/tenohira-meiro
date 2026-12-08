@@ -15,16 +15,17 @@ import asyncio, os, sys, json
 from playwright.async_api import async_playwright
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import serve, ok, results, SHOTS
+from common import serve, ok, results, SHOTS, BALLS_SEEN, pick_ball
 
 URL = serve() + "/index.html"
-OPEN_ALL = "localStorage.setItem('meiro.save',JSON.stringify({stages:Object.fromEntries(Array.from({length:30},(_, i)=>[i+1,{best:1000,stars:1}]))}))"
+OPEN_ALL = BALLS_SEEN + ";localStorage.setItem('meiro.save',JSON.stringify({stages:Object.fromEntries(Array.from({length:30},(_, i)=>[i+1,{best:1000,stars:1}]))}))"
 
 
 async def open_stage(pg, no, look=None, wait=400):
     await pg.goto(URL + (f"?look={look}" if look else ""))
     await pg.click("#btnStart")
     await pg.click(f"[data-stage='{no}']")
+    await pick_ball(pg)
     await pg.wait_for_timeout(wait)
 
 

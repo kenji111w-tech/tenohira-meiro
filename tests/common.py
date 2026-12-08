@@ -20,3 +20,17 @@ def serve():
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=ROOT))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+# 手に入れた玉の知らせ（ためしてみる）は 見たことにする（自動操作が止まらないように）
+BALLS_SEEN = "try{localStorage.setItem('meiro.balls',JSON.stringify({seen:{iron:true,rubber:true,ice:true}}))}catch(e){}"
+
+
+async def pick_ball(pg, ball="wood"):
+    """面を押したあと 玉えらびが出ていたら 玉を選ぶ（使える玉が1つなら 出ない）"""
+    for _ in range(5):  # 知らせは 続けて出ることがある（もう一度見る のあと）
+        if not await pg.is_visible("#ovNewBall"):
+            break
+        await pg.click("#btnNbLater")
+    if await pg.is_visible("#ovBall"):
+        await pg.click(f"[data-ball='{ball}']")

@@ -91,6 +91,27 @@
     </div>
   </div>
 
+  <!-- 玉えらび（面を始める前。使える玉が2つ以上のとき） -->
+  <div id="ovBall" class="overlay" hidden>
+    <div class="card">
+      <h2>どの玉で いく？</h2>
+      <p id="ballTitle" class="info"></p>
+      <div id="ballList" class="ball-list"></div>
+      <button id="btnBallBack" class="btn small">もどる</button>
+    </div>
+  </div>
+
+  <!-- 新しい玉が 手に入った -->
+  <div id="ovNewBall" class="overlay" hidden>
+    <div class="card newball">
+      <div id="nbFig" class="nb-fig" aria-hidden="true"></div>
+      <h2 id="nbName"></h2>
+      <ul id="nbLines" class="nb-lines"></ul>
+      <button id="btnNbTry" class="btn big">ためしてみる</button>
+      <button id="btnNbLater" class="btn">あとで</button>
+    </div>
+  </div>
+
   <div id="ovSettings" class="overlay" hidden>
     <div class="card">
       <h2>せってい</h2>
@@ -135,6 +156,7 @@
 
 </div>
 <script src="js/stages.js"></script>
+<script src="js/balls.js"></script>
 <script src="js/look.js"></script>
 <script src="js/music.js"></script>
 <script src="js/game.js"></script>

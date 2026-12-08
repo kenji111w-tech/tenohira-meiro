@@ -13,7 +13,7 @@
 """
 import asyncio, os, sys, json
 from playwright.async_api import async_playwright
-NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
+NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}));localStorage.setItem('meiro.balls',JSON.stringify({seen:{iron:true,rubber:true,ice:true}}))}catch(e){}"  # 操作の説明は見たことにする（自動操作が止まらないように）
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

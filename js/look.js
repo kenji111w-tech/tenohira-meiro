@@ -303,12 +303,35 @@
   function drawChara(ctx, x, y, r, L, o) {
     o = o || {};
     const lx = (o.lx || 0) * r * 0.16, ly = (o.ly || 0) * r * 0.16;
+    // 玉の種類（o.ball）：木の玉は 案の色のまま。鉄・ゴム・氷は 色と しるしを かえる（顔と頭のしるしは 同じキャラ）
+    const mat = o.ball && o.ball.color ? o.ball.id : null;
+    if (mat) L = Object.assign({}, L, { ball: o.ball.color[0], ballDark: o.ball.color[1], ballLine: o.ball.color[2] });
     ctx.save();
     // からだ
     const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
     g.addColorStop(0, shade(L.ball, 0.45)); g.addColorStop(0.55, L.ball); g.addColorStop(1, L.ballDark);
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.strokeStyle = L.ballLine; ctx.lineWidth = Math.max(1, r * 0.06); ctx.stroke();
+    ctx.strokeStyle = L.ballLine; ctx.lineWidth = Math.max(1, r * (mat === 'iron' ? 0.09 : 0.06)); ctx.stroke();
+    if (mat === 'iron') { // 鉄：金属の光の帯と ねじの点
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = r * 0.16;
+      ctx.beginPath(); ctx.arc(x, y, r * 0.78, Math.PI * 0.95, Math.PI * 1.45); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(40,44,50,.6)';
+      for (const a of [0.6, 2.55]) { ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78, r * 0.06, 0, 7); ctx.fill(); }
+    } else if (mat === 'rubber') { // ゴム：まわりに 明るい線（つなぎ目）
+      ctx.strokeStyle = 'rgba(255,220,200,.75)'; ctx.lineWidth = r * 0.08;
+      ctx.beginPath(); ctx.ellipse(x, y + r * 0.55, r * 0.88, r * 0.28, 0, 0.15, Math.PI - 0.15); ctx.stroke();
+    } else if (mat === 'ice') { // 氷：すきとおった面と きらきら
+      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      ctx.beginPath(); ctx.moveTo(x - r * 0.2, y - r * 0.95); ctx.lineTo(x + r * 0.55, y - r * 0.6); ctx.lineTo(x + r * 0.1, y - r * 0.3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff';
+      for (const [sx, sy, k] of [[0.62, 0.45, 0.13], [-0.7, 0.2, 0.09]]) {
+        const px = x + sx * r, py = y + sy * r, s = r * k;
+        ctx.beginPath(); ctx.moveTo(px, py - s * 2); ctx.lineTo(px + s * 0.5, py); ctx.lineTo(px, py + s * 2); ctx.lineTo(px - s * 0.5, py); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(px - s * 2, py); ctx.lineTo(px, py + s * 0.5); ctx.lineTo(px + s * 2, py); ctx.lineTo(px, py - s * 0.5); ctx.closePath(); ctx.fill();
+      }
+    }
     // 頭のしるし
     if (L.feature === 'sprout') {
       ctx.fillStyle = '#6aa84f'; ctx.strokeStyle = '#3f6e2c'; ctx.lineWidth = Math.max(0.8, r * 0.04);

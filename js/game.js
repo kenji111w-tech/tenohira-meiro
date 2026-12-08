@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const STAGES = window.MEIRO_STAGES;
+  const BALLS = window.MEIRO_BALLS;
+  const ballById = (id) => BALLS.find((b) => b.id === id) || BALLS[0];
   const LOOK = window.MeiroLook;
   const L = LOOK.L;
 
@@ -31,7 +33,7 @@
   // ---- 保存 ----
   const SKEY = 'meiro.settings', VKEY = 'meiro.save';
   const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
-  const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true, music: true, level: true });
+  const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true, music: true, level: true, ball: 'wood' });
   const save = load(VKEY, { stages: {} });
   const storeSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const storeSave = () => { try { localStorage.setItem(VKEY, JSON.stringify(save)); } catch (e) {} };
@@ -41,6 +43,13 @@
   const tutSeen = load(TKEY, { move: false, jump: false, hints: 0 });
   const storeTut = () => { try { localStorage.setItem(TKEY, JSON.stringify(tutSeen)); } catch (e) {} };
   const HINT_MAX = 3;   // 穴の前の「タップで ジャンプ」吹き出しは 最初の3回だけ
+  // 玉：unlock の面を クリアすると 使える。手に入った知らせ（＋ためしてみる）を 見たか
+  const BKEY = 'meiro.balls';
+  const ballSeen = load(BKEY, { seen: {} });
+  const storeBalls = () => { try { localStorage.setItem(BKEY, JSON.stringify(ballSeen)); } catch (e) {} };
+  const ballOpen = (b) => !b.unlock || !!(rec(b.unlock - 1).stars & 1);
+  const openBalls = () => BALLS.filter(ballOpen);
+  const unseenBall = () => BALLS.find((b) => b.unlock && ballOpen(b) && !ballSeen.seen[b.id]);
 
   // ---- 画面 ----
   const $ = (id) => document.getElementById(id);
@@ -79,9 +88,31 @@
     } catch (e) {}
   }
 
+  // ころがる音（玉の roll：低い音だけ通す。鉄球の ゴロゴロ）。速さで 大きくなる
+  const roll = { src: null, flt: null, gain: null, on: 0 };
+  function rollSound() {
+    const B = G.ball, want = settings.sound && B.roll && !$('scrPlay').hidden && G.phase === 'play' && !G.paused && G.air <= 0
+      ? Math.min(1, Math.hypot(G.vx, G.vy) / 5) * 0.5 : 0;
+    if (!want && !roll.src) return;
+    try {
+      if (!ac) ac = MUSIC.ctx();
+      if (!ac || ac.state !== 'running') return;
+      if (!roll.src) {
+        const n = ac.sampleRate, buf = ac.createBuffer(1, n, n), d = buf.getChannelData(0);
+        let v = 0; for (let i = 0; i < n; i++) { v = v * 0.97 + (Math.random() * 2 - 1) * 0.3; d[i] = v; } // こもった ざらざら
+        roll.src = ac.createBufferSource(); roll.src.buffer = buf; roll.src.loop = true;
+        roll.flt = ac.createBiquadFilter(); roll.flt.type = 'lowpass'; roll.flt.Q.value = 4;
+        roll.gain = ac.createGain(); roll.gain.gain.value = 0;
+        roll.src.connect(roll.flt).connect(roll.gain).connect(ac.destination); roll.src.start();
+      }
+      if (B.roll) roll.flt.frequency.setTargetAtTime(B.roll * (0.8 + want), ac.currentTime, 0.05);
+      if (Math.abs(want - roll.on) > 0.01) { roll.gain.gain.setTargetAtTime(want, ac.currentTime, 0.06); roll.on = want; }
+    } catch (e) {}
+  }
+
   // ---- 遊びの状態 ----
   const G = {
-    si: 0, stage: null, cols: 0, rows: 0, start: null, pits: [], goal: null, holes: [],
+    si: 0, stage: null, ball: BALLS[0], cols: 0, rows: 0, start: null, pits: [], goal: null, holes: [],
     arrows: [], switches: [], doors: [], doorsOpen: false,
     x: 0, y: 0, vx: 0, vy: 0, air: 0, z: 0,
     phase: 'idle', // idle / play / fall / goalin / clear
@@ -92,9 +123,9 @@
     bubbleT: 0, bubbleLife: false, // 穴の前の吹き出し（残り秒・この1回で もう出したか）
   };
 
-  function parseStage(i) {
-    const st = STAGES[i];
-    G.si = i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
+  function parseStage(i, practice) {
+    const st = practice || STAGES[i];
+    G.si = practice ? -1 : i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
     G.pits = []; G.holes = []; G.goal = null; G.arrows = []; G.switches = []; G.doors = [];
     st.map.forEach((row, r) => [...row].forEach((ch, c) => {
       const p = { x: c + 0.5, y: r + 0.5 };
@@ -129,16 +160,20 @@
     hud();
   }
 
-  function startStage(i) {
-    parseStage(i);
-    show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings'].forEach((o) => overlay(o, false));
+  // ballId：使う玉（省くと 前に えらんだ玉）。practice：玉を ためす場所（面ではない。記録しない）
+  function startStage(i, ballId, practice) {
+    const b = ballById(ballId || settings.ball);
+    G.ball = ballOpen(b) || practice ? b : BALLS[0];
+    if (!practice && ballId) { settings.ball = G.ball.id; storeSettings(); }
+    parseStage(i, practice);
+    show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings', 'ovBall', 'ovNewBall'].forEach((o) => overlay(o, false));
     G.falls = 0; G.paused = false;
     closeTut();
     G.tutPending = G.stage.tut && !tutSeen[G.stage.tut] ? G.stage.tut : null;
     if (settings.ctl === 'tilt') orient.begin();
     layout(); resetBall(true);
-    $('playHint').textContent = G.stage.no + '．' + G.stage.name + '　' + G.stage.hint;
-    if (G.phase !== 'ready' && !G.tutPending) toast(G.stage.no + '．' + G.stage.name, 1200);
+    $('playHint').textContent = (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
+    if (G.phase !== 'ready' && !G.tutPending) toast(practice ? G.stage.name : G.stage.no + '．' + G.stage.name, 1200);
   }
 
   // ---- 物理（1刻み） ----
@@ -165,12 +200,13 @@
     G.time += dt;
     if (G.bubbleT > 0) G.bubbleT -= dt;
     let ax = 0, ay = 0;
+    const B = G.ball;
     const onGround = G.air <= 0;
     if (onGround) {
-      ax = G.tiltX * P.ACC; ay = G.tiltY * P.ACC;
-      // 一方通行の床：矢印の向きに押される
+      ax = G.tiltX * B.acc; ay = G.tiltY * B.acc;
+      // 一方通行の床：矢印の向きに押される（鉄球は 押されにくい）
       const ar = ARROWS[tileAt(G.x, G.y)];
-      if (ar) { ax += ar[0] * P.ONEWAY_ACC; ay += ar[1] * P.ONEWAY_ACC; }
+      if (ar) { ax += ar[0] * P.ONEWAY_ACC * B.arrow; ay += ar[1] * P.ONEWAY_ACC * B.arrow; }
       // 穴に吸いこまれる力
       const pull = (h, R) => {
         const dx = h.x - G.x, dy = h.y - G.y, d = Math.hypot(dx, dy);
@@ -180,10 +216,10 @@
       pull(G.goal, P.GOAL_R);
     }
     G.vx += ax * dt; G.vy += ay * dt;
-    const damp = onGround ? P.DAMP : 0;
+    const damp = onGround ? B.damp : 0;
     const f = Math.exp(-damp * dt); G.vx *= f; G.vy *= f;
     const sp = Math.hypot(G.vx, G.vy);
-    if (sp > P.VMAX) { G.vx *= P.VMAX / sp; G.vy *= P.VMAX / sp; }
+    if (sp > B.vmax) { G.vx *= B.vmax / sp; G.vy *= B.vmax / sp; }
     const px = G.x, py = G.y;
     G.x += G.vx * dt; G.y += G.vy * dt;
     oneWayGates(px, py);
@@ -216,13 +252,13 @@
       if (dx) {
         if (G.y < a.r || G.y > a.r + 1) continue;
         const line = dx > 0 ? a.c + 1 + P.R : a.c - P.R; // 矢印の先の ふち（玉の半径ぶん外）
-        if (dx > 0 && px >= line && G.x < line) { G.x = line; if (G.vx < 0) G.vx = -G.vx * P.BOUNCE; }
-        if (dx < 0 && px <= line && G.x > line) { G.x = line; if (G.vx > 0) G.vx = -G.vx * P.BOUNCE; }
+        if (dx > 0 && px >= line && G.x < line) { G.x = line; if (G.vx < 0) G.vx = -G.vx * G.ball.bounce; }
+        if (dx < 0 && px <= line && G.x > line) { G.x = line; if (G.vx > 0) G.vx = -G.vx * G.ball.bounce; }
       } else {
         if (G.x < a.c || G.x > a.c + 1) continue;
         const line = dy > 0 ? a.r + 1 + P.R : a.r - P.R;
-        if (dy > 0 && py >= line && G.y < line) { G.y = line; if (G.vy < 0) G.vy = -G.vy * P.BOUNCE; }
-        if (dy < 0 && py <= line && G.y > line) { G.y = line; if (G.vy > 0) G.vy = -G.vy * P.BOUNCE; }
+        if (dy > 0 && py >= line && G.y < line) { G.y = line; if (G.vy < 0) G.vy = -G.vy * G.ball.bounce; }
+        if (dy < 0 && py <= line && G.y > line) { G.y = line; if (G.vy > 0) G.vy = -G.vy * G.ball.bounce; }
       }
     }
   }
@@ -239,7 +275,7 @@
       G.x = px + nx * P.R; G.y = py + ny * P.R;
       const vn = G.vx * nx + G.vy * ny;
       if (vn < 0) {
-        G.vx -= (1 + P.BOUNCE) * vn * nx; G.vy -= (1 + P.BOUNCE) * vn * ny;
+        G.vx -= (1 + G.ball.bounce) * vn * nx; G.vy -= (1 + G.ball.bounce) * vn * ny;
         if (vn < -1.5) sfx('bump');
       }
     }
@@ -314,8 +350,14 @@
     G.tutPending = null;
     G.tut = { kind, mode, done: false, hold: 0, t: 0 };
     G.phase = 'tut'; G.vx = G.vy = 0;
-    $('tutFig').innerHTML = kind === 'jump' ? FIG.jump(mode === 'pc') : FIG[mode]();
-    const [msg, sub] = TUT_TEXT[kind][mode];
+    let msg, sub;
+    if (kind === 'ball') { // 玉を ためす場所：玉の絵と 特徴。ころがすと 始まる
+      $('tutFig').innerHTML = ''; $('tutFig').appendChild(ballFig(G.ball, 110));
+      msg = G.ball.name + '：' + G.ball.lines[0]; sub = G.stage.hint + '。' + TUT_TEXT.move[mode][0].replace('\n', ' ');
+    } else {
+      $('tutFig').innerHTML = kind === 'jump' ? FIG.jump(mode === 'pc') : FIG[mode]();
+      [msg, sub] = TUT_TEXT[kind][mode];
+    }
     $('tutMsg').textContent = msg; $('tutSub').textContent = sub;
     $('tutDone').hidden = true; $('tut').classList.remove('done'); $('tut').hidden = false;
     $('tut').dataset.kind = kind; $('tut').dataset.mode = mode;
@@ -328,7 +370,7 @@
       if (G.air <= 0) { G.air = 0; G.z = 0; }
     }
     if (!T.done) {
-      if (T.kind === 'move') { // しっかり（3割以上）傾けて 0.25 秒 → できた
+      if (T.kind === 'move' || T.kind === 'ball') { // しっかり（3割以上）傾けて 0.25 秒 → できた
         T.hold = Math.hypot(G.tiltX, G.tiltY) > 0.3 ? T.hold + dt : 0;
         G.lookX = G.tiltX; G.lookY = G.tiltY;
         if (T.hold > 0.25) tutDone();
@@ -340,7 +382,7 @@
   }
   function tutDone() {
     G.tut.done = true;
-    tutSeen[G.tut.kind] = true; storeTut();
+    if (G.tut.kind !== 'ball') { tutSeen[G.tut.kind] = true; storeTut(); }
     $('tutDone').hidden = false; $('tut').classList.add('done');
     sfx('coin');
   }
@@ -365,14 +407,20 @@
   // ---- クリア ----
   function finish() {
     G.phase = 'clear';
+    if (G.stage.practice) { practiceDone(); return; }
     const st = G.stage, t = G.time;
+    const before = openBalls().length;
     const timeBonus = Math.max(0, Math.floor(st.target - t)) * 50;
     const total = 1000 + timeBonus + G.pts;
     const stars = [true, t <= st.target, G.holes.every((h) => h.taken)];
     const mask = (stars[0] ? 1 : 0) | (stars[1] ? 2 : 0) | (stars[2] ? 4 : 0);
     const old = rec(G.si);
     const isBest = total > old.best;
-    save.stages[G.si + 1] = { best: Math.max(old.best, total), stars: old.stars | mask };
+    // 最高タイムは 玉ごとに（bt：{ wood: 7.6, iron: … }）
+    const bt = Object.assign({}, old.bt || {});
+    const prevT = bt[G.ball.id], ballBest = prevT == null || t < prevT;
+    if (ballBest) bt[G.ball.id] = Math.round(t * 10) / 10;
+    save.stages[G.si + 1] = { best: Math.max(old.best, total), stars: old.stars | mask, bt };
     storeSave();
     $('csTime').textContent = timeBonus; $('csHoles').textContent = G.pts; $('csTotal').textContent = total;
     $('clearStars').innerHTML = stars.map((s, i) => `<span class="${s ? 'pop' : 'off'}" style="animation-delay:${i * 0.25}s">★</span>`).join('');
@@ -380,11 +428,65 @@
       'タイム ' + t.toFixed(1) + ' 秒（目標 ' + st.target + ' 秒）',
       '点数の穴 ' + G.holes.filter((h) => h.taken).length + '/' + G.holes.length,
       isBest ? 'さいこう点！' : 'さいこう点 ' + old.best,
+      G.ball.name + 'の さいこうタイム ' + bt[G.ball.id].toFixed(1) + ' 秒' + (ballBest && prevT != null ? '（こうしん！）' : ''),
     ];
     $('clearInfo').innerHTML = lines.join('<br>');
     const last = G.si >= STAGES.length - 1;
     $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは準備中' : 'つぎの面';
     overlay('ovClear', true);
+    // 新しい玉が 手に入った → 知らせ（クリア画面の上に）
+    if (openBalls().length > before && unseenBall()) setTimeout(() => { if (!$('ovClear').hidden) showNewBall(unseenBall()); }, 900);
+  }
+
+  // ---- 玉えらび・新しい玉の知らせ・ためしてみる ----
+  const ballFig = (b, size) => {
+    const c = document.createElement('canvas'); const d = Math.min(3, window.devicePixelRatio || 1);
+    c.width = c.height = Math.round(size * d); c.style.width = c.style.height = size + 'px';
+    const x = c.getContext('2d'); x.scale(d, d);
+    LOOK.drawChara(x, size / 2, size * 0.56, size * 0.36, L, { lx: 0.15, ly: 0.1, ball: b });
+    return c;
+  };
+  let pickFor = 0;
+  // 面を始める前に 玉をえらぶ（使える玉が1つなら 出さずに始める）。まだ見ていない新しい玉があれば 先に知らせる
+  function choose(i) {
+    const nb = unseenBall();
+    if (nb) { showNewBall(nb, () => choose(i)); return; }
+    if (openBalls().length < 2) { startStage(i, 'wood'); return; }
+    pickFor = i;
+    const st = STAGES[i], r = rec(i), list = $('ballList');
+    $('ballTitle').textContent = st.no + '．' + st.name;
+    list.innerHTML = '';
+    BALLS.forEach((b) => {
+      const open = ballOpen(b), btn = document.createElement('button');
+      btn.className = 'ball-btn'; btn.dataset.ball = b.id; btn.disabled = !open;
+      btn.setAttribute('aria-pressed', String(b.id === settings.ball));
+      const t = r.bt && r.bt[b.id];
+      btn.appendChild(ballFig(b, 54));
+      const tx = document.createElement('span'); tx.className = 'bt';
+      tx.innerHTML = open ? `<b>${b.name}</b><small>${b.lines[0]}</small><small class="rec">${t != null ? 'さいこう ' + t.toFixed(1) + ' 秒' : 'きろく なし'}</small>`
+        : `<b>🔒 ？？？</b><small>${b.unlock}面を クリアすると 使える</small>`;
+      btn.appendChild(tx);
+      if (!open) btn.classList.add('locked');
+      btn.addEventListener('click', () => { overlay('ovBall', false); startStage(pickFor, b.id); });
+      list.appendChild(btn);
+    });
+    overlay('ovBall', true);
+  }
+  let newBallNext = null;
+  function showNewBall(b, next) {
+    ballSeen.seen[b.id] = true; storeBalls();
+    newBallNext = next || null;
+    $('nbFig').innerHTML = ''; $('nbFig').appendChild(ballFig(b, 96));
+    $('nbName').textContent = b.name + 'が 手に入った！';
+    $('nbLines').innerHTML = b.lines.map((l) => `<li>${l}</li>`).join('');
+    $('btnNbTry').dataset.ball = b.id; $('btnNbTry').hidden = false; $('btnNbLater').textContent = 'あとで';
+    overlay('ovNewBall', true); sfx('goal');
+  }
+  function practiceDone() {
+    $('nbName').textContent = 'できた！'; $('nbFig').innerHTML = ''; $('nbFig').appendChild(ballFig(G.ball, 96));
+    $('nbLines').innerHTML = `<li>${G.ball.name}は 面を始める前に えらべるよ</li><li>面によって 向き・不向きが あるよ</li>`;
+    $('btnNbTry').hidden = true; $('btnNbLater').textContent = '面えらびへ';
+    newBallNext = null; overlay('ovNewBall', true); sfx('coin');
   }
 
   // ---- 入力：傾け（DeviceOrientation） ----
@@ -575,7 +677,7 @@
       G.lookX += ((sp > 0.05 ? G.vx / sp : 0) * tl - G.lookX) * 0.15;
       G.lookY += ((sp > 0.05 ? G.vy / sp : 0) * tl - G.lookY) * 0.15;
       G.blinkT -= 1 / 60; const blink = G.blinkT < 0.12; if (G.blinkT < 0) G.blinkT = 2 + Math.random() * 3;
-      LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx: G.lookX, ly: G.lookY, mood, blink });
+      LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx: G.lookX, ly: G.lookY, mood, blink, ball: G.ball });
     }
     // 穴の前の吹き出し
     if (G.bubbleT > 0 && G.phase === 'play') drawBubble(bx, by - lift - r * 1.3, ctlMode() === 'pc' ? 'スペースで ジャンプ！' : 'タップで ジャンプ！', Math.min(1, G.bubbleT / 0.25));
@@ -652,6 +754,7 @@
       hudT += dt; if (hudT > 0.1) { hudT = 0; hud(); }
       draw(t);
     } else acc = 0;
+    rollSound();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -672,7 +775,7 @@
       const stars = [1, 2, 4].map((m) => `<span class="${r.stars & m ? '' : 'off'}">★</span>`).join('');
       b.innerHTML = `<span class="no">${st.no}</span><span class="nm">${open ? st.name : '？？？'}</span><span class="st">${stars}</span><span class="bs">さいこう ${r.best}</span>`;
       b.setAttribute('aria-label', `${st.no}面 ${open ? st.name : 'まだ ひらいていない'} さいこう点 ${r.best}`);
-      b.addEventListener('click', () => startStage(i));
+      b.addEventListener('click', () => choose(i));
       list.appendChild(b);
     });
     const n = document.createElement('p'); n.className = 'stage-note'; n.textContent = 'ほかの面は じゅんびちゅう';
@@ -708,6 +811,7 @@
   $('setSens').addEventListener('input', (e) => { settings.sens = Number(e.target.value); storeSettings(); $('setSensVal').textContent = settings.sens.toFixed(1); });
   $('btnTutAgain').addEventListener('click', () => {
     tutSeen.move = false; tutSeen.jump = false; tutSeen.hints = 0; storeTut();
+    ballSeen.seen = {}; storeBalls(); // 手に入れた玉の知らせ（ためしてみる）も もう一度
     $('btnTutAgain').textContent = '1面・3面を始めると 出ます ✓';
     setTimeout(() => { $('btnTutAgain').textContent = '操作の説明を もう一度見る'; }, 1800);
   });
@@ -729,7 +833,20 @@
   });
   $('btnPauseSettings').addEventListener('click', () => { overlay('ovPause', false); openSettings(() => overlay('ovPause', true)); });
   $('btnPauseSelect').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; G.phase = 'idle'; renderSelect(); show('scrSelect'); });
-  $('btnNext').addEventListener('click', () => startStage(G.si + 1));
+  $('btnNext').addEventListener('click', () => choose(G.si + 1));
+  $('btnBallBack').addEventListener('click', () => overlay('ovBall', false));
+  $('btnNbTry').addEventListener('click', () => {
+    const b = ballById($('btnNbTry').dataset.ball);
+    overlay('ovNewBall', false); overlay('ovClear', false);
+    startStage(-1, b.id, Object.assign({ no: 0, target: 99, tut: 'ball', practice: b.id }, b.practice));
+  });
+  $('btnNbLater').addEventListener('click', () => {
+    overlay('ovNewBall', false);
+    $('btnNbTry').hidden = false; $('btnNbLater').textContent = 'あとで';
+    const nx = newBallNext; newBallNext = null;
+    if (nx) nx();
+    else if (G.stage && G.stage.practice) { G.phase = 'idle'; renderSelect(); show('scrSelect'); }
+  });
   $('btnClearRetry').addEventListener('click', () => startStage(G.si));
   $('btnClearSelect').addEventListener('click', () => { overlay('ovClear', false); G.phase = 'idle'; renderSelect(); show('scrSelect'); });
   $('btnPermit').addEventListener('click', () => orient.request());
@@ -746,5 +863,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, settings, save, tutSeen, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
+  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
 })();
