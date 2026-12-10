@@ -43,6 +43,7 @@
     CRUMBLE_T: 0.4,       // くずれる床（C）：玉が 通りぬけて（中心が マスから出て）この秒のあと 穴になる
     DARK_SHOW: 2.0, DARK_FADE: 0.5, DARK_R: 3.0, // 暗やみ（面の dark: true）：最初の2秒は 全体を見せる・0.5秒で 暗くなる・見える半径（マス）
     // ---- 風（12/10 夜。71面から） ----
+    KICK_MIN: 0.3, // 玉の kick（ゴム）：この速さ（マス/秒）より 強く 壁に 当たると 最低 kick で はね返る
     WIND_ACC: 8, WIND_LEN: 4, // 送風機（B）：となりの床の向きへ 4マス先まで（壁で止まる）風。押す強さ×玉の wind（木8＝いちばん傾けた7より強い）
   };
   const BUMPERS = { // 三角バンパー：三角の頂点（マスの中の位置）と ななめの面の外向き
@@ -496,7 +497,9 @@
       G.x = px + nx * P.R; G.y = py + ny * P.R;
       const vn = G.vx * nx + G.vy * ny;
       if (vn < 0) {
-        G.vx -= (1 + G.ball.bounce) * vn * nx; G.vy -= (1 + G.ball.bounce) * vn * ny;
+        // 玉の kick（ゴム）：当たると 必ず 少しは はね返る（壁に ぴたっと 止まれない）
+        const out = Math.max(-vn * G.ball.bounce, G.ball.kick && vn < -P.KICK_MIN ? G.ball.kick : 0);
+        G.vx += (out - vn) * nx; G.vy += (out - vn) * ny;
         if (vn < -1.5) sfx('bump');
       }
     }
