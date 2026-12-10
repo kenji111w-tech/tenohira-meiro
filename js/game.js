@@ -56,12 +56,30 @@
 
   // ---- 保存 ----
   const SKEY = 'meiro.settings', VKEY = 'meiro.save';
-  const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
+  // 読みこみ：こわれた・古いデータでも 止まらないように、決まった項目だけ 同じ型のときに 使う（ちがえば はじめの値）
+  const load = (k, d) => {
+    try {
+      const v = JSON.parse(localStorage.getItem(k) || '{}');
+      if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(d).forEach((key) => {
+        const a = v[key], b = d[key];
+        if (a != null && typeof a === typeof b && Array.isArray(a) === Array.isArray(b) && !(typeof a === 'number' && !isFinite(a))) d[key] = a;
+      });
+    } catch (e) {}
+    return d;
+  };
   const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true, music: true, level: true, ball: 'wood' });
+  if (settings.ctl !== 'tilt' && settings.ctl !== 'drag') settings.ctl = 'tilt';
+  settings.sens = Math.max(0.5, Math.min(2, settings.sens));
   const save = load(VKEY, { stages: {} });
   const storeSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const storeSave = () => { try { localStorage.setItem(VKEY, JSON.stringify(save)); } catch (e) {} };
-  const rec = (i) => save.stages[i + 1] || { best: 0, stars: 0 };
+  const rec = (i) => {
+    const r = save.stages[i + 1];
+    if (!r || typeof r !== 'object') return { best: 0, stars: 0 };
+    const bt = {}; // 玉ごとの 最高タイム（数でないものは すてる）
+    if (r.bt && typeof r.bt === 'object') Object.keys(r.bt).forEach((b) => { const t = Number(r.bt[b]); if (r.bt[b] != null && isFinite(t) && t > 0) bt[b] = t; });
+    return { best: Number(r.best) || 0, stars: Number(r.stars) & 7, bt };
+  };
   // 操作の説明を見たか（move＝ころがす・jump＝ジャンプ）と 穴の前の吹き出しを出した回数
   const TKEY = 'meiro.tut';
   const tutSeen = load(TKEY, { move: false, jump: false, hints: 0 });

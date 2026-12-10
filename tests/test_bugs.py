@@ -1,0 +1,132 @@
+"""見つけた不具合が もどっていないかの確かめ（Playwright / Python。12/10 夜 バグ洗い出し）
+使い方:  python3 tests/test_bugs.py   （外部への通信なし）
+確かめること:
+  X1 こわれた・古い 保存データ（localStorage）でも 起動して 面を始められる（stages が null・配列・文字・数でない値・感度が文字 など）
+  X2 30面クリアの すぐ後（知らせが出る 0.9秒の前）に「つぎの面」を押しても エラーにならない（知らせは 1回だけ）
+  X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
+  全体 ページのエラー 0
+"""
+import asyncio, os, sys, json
+from playwright.async_api import async_playwright
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import serve, ok, results, BALLS_SEEN, pick_ball
+
+URL = serve() + "/index.html"
+NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:true,hints:99}))}catch(e){}"
+CLEARED = lambda n: "localStorage.setItem('meiro.save',JSON.stringify({stages:Object.fromEntries(Array.from({length:%d},(_, i)=>[i+1,{best:1500,stars:7}]))}));" % n
+ONCE = lambda js: "if(!sessionStorage.getItem('once')){sessionStorage.setItem('once',1);" + js + "}"
+
+FUZZ = r"""
+(args) => {
+  const M = __meiro, G = M.G, P = M.P;
+  [30, 50, 60].forEach((n) => { M.save.stages[n] = { best: 1, stars: 1 }; });
+  let seed = args.seed; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const wall = (c, r) => { if (r < 0 || c < 0 || r >= G.rows || c >= G.cols) return true; const ch = G.stage.map[r][c]; return ch === '#' || ch === 'P' || ch === 'B' || (ch === 'D' && !G.doorsOpen); };
+  const bad = [];
+  for (let si = 0; si < MEIRO_STAGES.length; si++) {
+    const st = MEIRO_STAGES[si];
+    const balls = ['wood'].concat(st.no > 30 ? ['iron'] : [], st.no > 50 ? ['ice'] : [], st.no > 60 ? ['rubber'] : []);
+    const free = []; st.map.forEach((row, r) => [...row].forEach((ch, c) => { if ('.abcSK<>^v~R'.includes(ch)) free.push([c, r]); }));
+    for (const b of balls) {
+      M.startStage(si, b); G.pits = []; G.voids = new Set(); G.traps = []; G.crumbles = []; G.phase = 'play'; G.paused = false; G.tutPending = null;
+      let tx = 0, ty = 0, tchg = 0, pen = 0, at = null;
+      for (let k = 0; k < args.sec * 120; k++) {
+        if (k % 1200 === 0) { const [c, r] = free[Math.floor(rnd() * free.length)]; const a = rnd() * 7, v = rnd() * G.ball.vmax; G.x = c + 0.5; G.y = r + 0.5; G.vx = Math.cos(a) * v; G.vy = Math.sin(a) * v; }
+        if (--tchg <= 0) { const a = rnd() * 7; tx = Math.cos(a); ty = Math.sin(a); tchg = 20 + rnd() * 120; if (rnd() < 0.15) M.jump(); }
+        G.tiltX = tx; G.tiltY = ty;
+        M.step(P.DT);
+        if (G.phase === 'goalin' || G.phase === 'fall') { M.resetBall(false); continue; }
+        if (![G.x, G.y, G.vx, G.vy].every(isFinite) || G.x < 0 || G.y < 0 || G.x > G.cols || G.y > G.rows) { bad.push([st.no, b, 'out', G.x, G.y]); break; }
+        for (let r = Math.floor(G.y - P.R); r <= Math.floor(G.y + P.R); r++) for (let c = Math.floor(G.x - P.R); c <= Math.floor(G.x + P.R); c++) {
+          if (!wall(c, r)) continue;
+          const d = P.R - Math.hypot(G.x - Math.max(c, Math.min(G.x, c + 1)), G.y - Math.max(r, Math.min(G.y, r + 1)));
+          if (d > pen) { pen = d; at = [c, r, +G.x.toFixed(2), +G.y.toFixed(2)]; }
+        }
+      }
+      if (pen > 0.03) bad.push([st.no, b, 'pen', +pen.toFixed(3), at]);
+    }
+  }
+  return bad;
+}
+"""
+
+
+async def page(br, init, w=390):
+    ctx = await br.new_context(viewport={"width": w, "height": 844})
+    await ctx.add_init_script(init)
+    pg = await ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
+    return ctx, pg, errs
+
+
+async def main():
+    allerrs = []
+    async with async_playwright() as p:
+        br = await p.chromium.launch()
+        # X1 こわれた 保存データ
+        bad = {
+            "stages:null": "localStorage.setItem('meiro.save','{\"stages\":null}')",
+            "stages[1]:null": "localStorage.setItem('meiro.save','{\"stages\":{\"1\":null}}')",
+            "save 配列": "localStorage.setItem('meiro.save','[1,2]')",
+            "save こわれた JSON": "localStorage.setItem('meiro.save','{garbage')",
+            "save 文字": "localStorage.setItem('meiro.save','\"abc\"')",
+            "bt が文字": "localStorage.setItem('meiro.save','{\"stages\":{\"1\":{\"best\":\"x\",\"stars\":\"7\",\"bt\":{\"wood\":\"abc\",\"iron\":null}},\"30\":{\"best\":1,\"stars\":1}}}')",
+            "settings 型ちがい": "localStorage.setItem('meiro.settings','{\"sens\":\"x\",\"ball\":5,\"ctl\":7,\"sound\":\"no\"}')",
+            "settings null": "localStorage.setItem('meiro.settings','null')",
+            "balls.seen null": "localStorage.setItem('meiro.balls','{\"seen\":null}');localStorage.setItem('meiro.save','{\"stages\":{\"30\":{\"best\":1,\"stars\":1}}}')",
+            "tut 配列": "localStorage.setItem('meiro.tut','[]')",
+        }
+        for name, js in bad.items():
+            ctx, pg, errs = await page(br, ONCE(NO_TUT + ";" + js))
+            state = ""
+            try:
+                await pg.goto(URL)
+                await pg.evaluate("__meiro.settings.ctl='drag'")
+                await pg.click("#btnStart", timeout=2000)
+                await pg.click("[data-stage='1']", timeout=2000)
+                await pick_ball(pg)
+                await pg.wait_for_timeout(300)
+                await pg.mouse.move(195, 500); await pg.mouse.down(); await pg.mouse.move(195, 440, steps=4)
+                await pg.wait_for_timeout(300); await pg.mouse.up()
+                st = await pg.evaluate("({play: !document.getElementById('scrPlay').hidden, y: __meiro.G.y, sens: __meiro.settings.sens, tut: !document.getElementById('tut').hidden})")
+                # 動いた（説明の記録が こわれていたら 説明が もう一度 出る＝それも よい）
+                good = st["play"] and isinstance(st["y"], (int, float)) and (st["y"] < 13.5 or st["tut"]) and 0.5 <= st["sens"] <= 2
+                state = st
+            except Exception as e:
+                good, state = False, str(e)[:100]
+            ok(f"X1 こわれた保存データ（{name}）でも 遊べる", good and not errs, (state, errs[:2]))
+            await ctx.close()
+
+        # X2 30面クリア → 0.9秒の前に つぎの面
+        ctx, pg, errs = await page(br, ONCE(NO_TUT + CLEARED(29)))
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        await pg.click("#btnStart"); await pg.click("[data-stage='30']")
+        await pg.evaluate("(()=>{const G=__meiro.G; G.phase='play'; G.x=G.goal.x; G.y=G.goal.y;})()")
+        await pg.wait_for_selector("#ovClear:not([hidden])", timeout=3000)
+        await pg.click("#btnNext")
+        await pg.wait_for_timeout(1300)
+        nb = await pg.is_visible("#ovNewBall")
+        await pg.click("#btnNbLater"); await pg.wait_for_timeout(200)
+        ok("X2 30面クリアの すぐ後に つぎの面 → 知らせ → 玉えらび（エラーなし）", nb and await pg.is_visible("#ovBall") and not errs, errs[:2])
+        await ctx.close()
+
+        # X3 壁を すりぬけない
+        ctx, pg, errs = await page(br, NO_TUT + ";" + BALLS_SEEN)
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        found = []
+        for seed in (1234, 98765):
+            found += await pg.evaluate(FUZZ, {"seed": seed, "sec": 60})
+        ok("X3 全部の面・全部の玉で 壁に めりこまない・箱の外へ出ない", not found, found[:5])
+        allerrs += errs
+        await ctx.close()
+        ok("ページのエラー 0", not allerrs, allerrs[:5])
+        await br.close()
+    ng = [r for r in results if not r[1]]
+    print(f"\n結果 {len(results) - len(ng)}/{len(ng)}（OK/NG）")
+    sys.exit(1 if ng else 0)
+
+
+asyncio.run(main())
