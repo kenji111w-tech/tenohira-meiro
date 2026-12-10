@@ -345,6 +345,7 @@
     for (const k of G.crumbles) {
       const inside = Math.floor(G.x) === k.c && Math.floor(G.y) === k.r;
       if (k.state === 0 && inside && G.air <= 0) { k.state = 1; k.t = 0; }
+      else if (k.state === 1 && inside) k.t = 0; // もどって のったら 数えなおし（出てから 0.4秒）
       else if (k.state === 1 && !inside) { k.t += dt; if (k.t >= P.CRUMBLE_T) { k.state = 2; sfx('crumble'); } }
     }
     if (G.air > 0) {
