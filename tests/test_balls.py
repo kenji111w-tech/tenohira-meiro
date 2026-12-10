@@ -167,7 +167,8 @@ async def main():
             for ov in ("#ovNewBall",):
                 r7 = await pg.evaluate(f"""(()=>{{const W=innerWidth,H=innerHeight,c=document.querySelector('{ov} .card').getBoundingClientRect();return [c.left>=0&&c.right<=W, Math.round(c.height), H]}})()""")
                 if not r7[0]: bad.append((wdt, ov, r7))
-            await pg.click("#btnNbLater"); await pg.click("#btnNbLater"); await pg.click("#btnNbLater")
+            for _ in range(4):
+                if await pg.is_visible("#ovNewBall"): await pg.click("#btnNbLater"); await pg.wait_for_timeout(50)  # 手に入った玉の数だけ 知らせ
             await pg.wait_for_timeout(100)
             r8 = await pg.evaluate("""(()=>{const W=innerWidth,c=document.querySelector('#ovBall .card');const r=c.getBoundingClientRect();
                const over=[...c.querySelectorAll('*')].filter(e=>{const q=e.getBoundingClientRect();return q.right>W+0.5||q.left<-0.5}).length;

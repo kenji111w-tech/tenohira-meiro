@@ -8,10 +8,12 @@
      ジャンプは 穴の手前でタップ）。物理は 本物の step(1/120) をそのまま回す
   3. 面ごとに：クリアできたか・落ちた回数・★3（点数の穴 全部）・自動クリア時間・目標タイム（仮置き＝自動×1.6）
 確かめること:
-  A1 全部の面が クリアできる（落ちずに・点数の穴も全部）
+  A1 全部の面が クリアできる（落ちずに・点数の穴も全部）。1〜30面は 木の玉、31面からは 使える玉（木・鉄）の どれか1つで。解けた玉を 全部 記録
+      31面からの自動操作は 先読みつき（時間で動く仕かけ：今の進み方で 1.6秒先まで ためして 落ちるなら 1つ前の目じるしで 待つ）
+      バネ（のると とぶ → 2マス先に着地）・動く床（はしの となりで 待って のる → 反対の はしで おりる）・重力が変わる床（かたむきを 反対に）にも 対応
   A2 目標タイム（stages.js）が 自動クリア時間 ×1.4〜2.0 の間（仮置き）
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
-  A4 面えらびが 30面でも 320/390/430 幅で はみ出さない・最後の面まで押せる
+  A4 面えらびが 50面でも 320/390/430 幅で はみ出さない・最後の面まで押せる
   A5 新しい床（一方通行・スイッチ扉）の動き
   A6 21・25面：反対に傾けないと 矢印の出口の先の穴へ／まちがいの矢印でもどる／おされる矢印から 横へ ぬけられる
   全体 ページのエラー 0
@@ -23,27 +25,40 @@ from common import serve, ok, results, SHOTS, ROOT
 
 URL = serve() + "/index.html"
 ARROWS = {'>': (1, 0), '<': (-1, 0), '^': (0, -1), 'v': (0, 1)}
-LEGAL = set("#.SGOabcKD><^v")
+LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=")   # 31面から：磁石・羽根・ピストン・すべる床・バネ・動く床・くずれる床・重力が変わる床
+BALL_TRY = ["wood", "iron"]   # 31〜50面で ためす玉（その時点で 使える玉）
 
 
-def load_stages(pg_stages):
-    return pg_stages
-
-
-def plan(m):
-    """道すじ（マスの列）と ジャンプの印を返す"""
+def plan(m, ball="wood", strict_arrow=False):
+    """道すじ（マスの列）と ジャンプ・バネ・動く床の印を返す。
+    ball＝'iron' のときは 引く磁石（M）の 1.9 マス以内を 通らない（くっつくから）。
+    strict_arrow：木の玉は 矢印の上を 横へ 長く 進むのが にがて（31面から。手間 8）"""
     R, C = len(m), len(m[0])
     at = lambda c, r: m[r][c] if 0 <= r < R and 0 <= c < C else '#'
     holes = [(c, r) for r in range(R) for c in range(C) if m[r][c] in 'abc']
     sw = [(c, r) for r in range(R) for c in range(C) if m[r][c] == 'K']
     start = next((c, r) for r in range(R) for c in range(C) if m[r][c] == 'S')
     goal = next((c, r) for r in range(R) for c in range(C) if m[r][c] == 'G')
+    mags = [(c, r) for r in range(R) for c in range(C) if m[r][c] == 'M']
     full = (1 << len(holes)) - 1
+    # 動く床：L から = を たどる。はし E0（L）・E1
+    plats = []
+    for r in range(R):
+        for c in range(C):
+            if m[r][c] != 'L': continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if at(c + dx, r + dy) == '=':
+                    n = 0
+                    while at(c + dx * (n + 1), r + dy * (n + 1)) == '=': n += 1
+                    plats.append({"e": [(c, r), (c + dx * n, r + dy * n)], "d": (dx, dy), "n": n})
+                    break
+    plats.sort(key=lambda q: (q["e"][0][1], q["e"][0][0]))   # game.js と同じ順（上の行から）
 
     def floor_ok(c, r, door):
         ch = at(c, r)
-        if ch in '#O': return False
+        if ch in '#OP=LJ1234': return False
         if ch == 'D' and not door: return False
+        if ball == "iron" and any((c - a) ** 2 + (r - b) ** 2 < 1.9 ** 2 for a, b in mags): return False
         return True
 
     def moves(c, r, door):
@@ -55,9 +70,15 @@ def plan(m):
             if ch in ARROWS:
                 if (dx, dy) == ARROWS[ch]: step = 1
                 elif (dx, dy) == (-ARROWS[ch][0], -ARROWS[ch][1]): continue
-                else: step = 3
+                else: step = 8 if strict_arrow else 3
             nc, nr = c + dx, r + dy
             nch = at(nc, nr)
+            # バネ床：のると とぶ → 2マス先に 着地（まん中は 穴でもよい）。バネの上では 曲がらない
+            if nch == 'J':
+                mc, mr, lc, lr = c + 2 * dx, r + 2 * dy, c + 3 * dx, r + 3 * dy
+                if (ch not in ARROWS or (dx, dy) != (-ARROWS[ch][0], -ARROWS[ch][1])) and at(mc, mr) not in '#P' and floor_ok(lc, lr, door) and at(lc, lr) not in ARROWS:
+                    yield (lc, lr), 4, ('spring', (nc, nr), (mc, mr))
+                continue
             if floor_ok(nc, nr, door):
                 if nch in ARROWS and ARROWS[nch] == (-dx, -dy): pass  # 矢印の先の側から入れない
                 else:
@@ -69,6 +90,16 @@ def plan(m):
                 bc, br = c + 3 * dx, r + 3 * dy
                 if floor_ok(bc, br, door) and at(bc, br) not in ARROWS and not (ach in ARROWS and ARROWS[ach] == (-dx, -dy)):
                     yield (bc, br), 4, ('jump', (c, r), (c + dx, r + dy))
+        # 動く床：はしの となりの床 → 床にのって 反対の はし → となりの床
+        for pi, pl in enumerate(plats):
+            for k in (0, 1):
+                ec, er = pl["e"][k]
+                if abs(ec - c) + abs(er - r) != 1: continue
+                oc, orr = pl["e"][1 - k]
+                for dx, dy in dirs:
+                    bc, br = oc + dx, orr + dy
+                    if at(bc, br) in '=L' or not floor_ok(bc, br, door): continue
+                    yield (bc, br), 4 + pl["n"] * 2, ('plat', pi, k, (ec, er), (oc, orr))
 
     def upd(pos, mask, door):
         if pos in holes: mask |= 1 << holes.index(pos)
@@ -76,8 +107,7 @@ def plan(m):
         return mask, door
 
     m0, d0 = upd(start, 0, False)
-    st0 = (start, m0, d0)
-    dist = {st0: 0}; prev = {}
+    dist = {(start, m0, d0): 0}; prev = {}
     pq = [(0, start, m0, d0)]
     end = None
     while pq:
@@ -88,7 +118,7 @@ def plan(m):
             continue
         for npos, cost, tag in moves(*pos, door):
             nm, nd = upd(npos, mask, door)
-            if tag:  # 助走のマス・ふみきりのマスも通る
+            if tag and tag[0] == 'jump':  # 助走のマス・ふみきりのマスも通る
                 nm, nd = upd(tag[1], nm, nd); nm, nd = upd(tag[2], nm, nd)
             key = (npos, nm, nd)
             if d + cost < dist.get(key, 1e9):
@@ -105,20 +135,29 @@ def plan(m):
 
 
 def waypoints(m, pl):
-    """曲がり角・点数の穴・スイッチ・ジャンプを 目じるしにする"""
+    """曲がり角・点数の穴・スイッチ・ジャンプ・バネ・動く床を 目じるしにする"""
     holes, sw = set(pl["holes"]), set(pl["sw"])
-    seq = []  # (c, r, kind)
-    for pos, tag in pl["path"]:
+    seq = []  # (c, r, kind, extra)
+    for i, (pos, tag) in enumerate(pl["path"]):
         if tag and tag[0] == 'jump':
             pc, pr = tag[1]; lc, lr = tag[2]
             if seq and (seq[-1][0], seq[-1][1]) == (pc, pr):
-                if seq[-1][2] == 'step': seq[-1] = (pc, pr, 'run')
+                if seq[-1][2] == 'step': seq[-1] = (pc, pr, 'run', None)
             else:
-                seq.append((pc, pr, 'run'))
-            seq.append((lc, lr, 'jump'))
-            seq.append((pos[0], pos[1], 'land'))
+                seq.append((pc, pr, 'run', None))
+            seq.append((lc, lr, 'jump', None))
+            seq.append((pos[0], pos[1], 'land', None))
+        elif tag and tag[0] == 'spring':
+            seq.append((tag[1][0], tag[1][1], 'spring', None))
+            seq.append((pos[0], pos[1], 'land', None))
+        elif tag and tag[0] == 'plat':
+            _, pi, k, e0, e1 = tag
+            if seq: seq[-1] = (seq[-1][0], seq[-1][1], 'dock', None)   # 乗る前の床で 止まって 待つ
+            seq.append((e0[0], e0[1], 'board', (pi, k)))
+            seq.append((e1[0], e1[1], 'ride', (pi, 1 - k)))
+            seq.append((pos[0], pos[1], 'dock', None))
         else:
-            seq.append((pos[0], pos[1], 'hole' if pos in holes else 'sw' if pos in sw else 'step'))
+            seq.append((pos[0], pos[1], 'hole' if pos in holes else 'sw' if pos in sw else 'step', None))
     # まっすぐの途中のマスを はぶく
     out = []
     for i, w in enumerate(seq):
@@ -127,44 +166,115 @@ def waypoints(m, pl):
         a, b = seq[i - 1], seq[i + 1]
         if (w[0] - a[0], w[1] - a[1]) != (b[0] - w[0], b[1] - w[1]):
             out.append(w)
-    return [{"x": c + 0.5, "y": r + 0.5, "k": 'arrow' if k == 'step' and m[r][c] in ARROWS else k} for c, r, k in out]
+    res = []
+    for c, r, k, ex in out:
+        d = {"x": c + 0.5, "y": r + 0.5, "k": 'arrow' if k == 'step' and m[r][c] in ARROWS else k}
+        if ex: d["p"], d["e"] = ex
+        res.append(d)
+    return res
 
 
-BOT_JS = r"""(([si, wps, maxT]) => {
+# 自動操作。look＝先読み（ピストン・羽根・動く床など 時間で動く仕かけ）：今の進み方で 1.6秒先まで ためして 落ちるなら
+# 1つ前の目じるしで 待つ（人が タイミングを 見はからうのと同じ）。31面からだけ使う（1〜30面は 今まで通り）
+BOT_JS = r"""(([si, wps, maxT, ball, look]) => {
   const M = __meiro, G = M.G, P = M.P;
-  M.startStage(si); G.paused = false;
-  let wi = 0, t = 0, falls = 0, jumps = 0;
+  M.startStage(si, ball); G.paused = false;
+  const B = G.ball;
   const cl = (v) => Math.max(-1, Math.min(1, v));
   const AR = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], 'v': [0, 1] };
+  const tile = () => (G.stage.map[Math.floor(G.y)] || '')[Math.floor(G.x)];
+  // 目じるしへ 向かう かたむき。矢印の上では おされる分を 反対に 傾けて 打ち消す。重力が変わる床では 反対に
+  const aim = (tx, ty, kp, kd) => {
+    kp = kp || 1.2; kd = kd || 0.9;
+    const ar = AR[tile()] || [0, 0];
+    const ff = G.air <= 0 ? P.ONEWAY_ACC * B.arrow / B.acc : 0;
+    let a = cl(kp * (tx - G.x) - kd * G.vx - ar[0] * ff), b = cl(kp * (ty - G.y) - kd * G.vy - ar[1] * ff);
+    if (tile() === 'R') { a = -a; b = -b; }
+    return [a, b];
+  };
+  function policy(st, hold) {
+    for (let guard = 0; guard < 50; guard++) {
+      const w = wps[Math.min(st.wi, wps.length - 1)];
+      if (hold && st.wi > 0 && w.k !== 'land') { const h = wps[st.wi - 1]; return aim(h.x, h.y); }
+      if (w.k === 'jump') { // 穴の手前：着地点へ向かって走り、0.3 マス過ぎたら タップ
+        const nx = wps[st.wi + 1], ux = Math.sign(Math.round(nx.x - w.x)), uy = Math.sign(Math.round(nx.y - w.y));
+        const along = (G.x - w.x) * ux + (G.y - w.y) * uy;
+        if (along > 0.3 && G.air <= 0) { M.jump(); st.jumps++; st.wi++; }
+        return aim(nx.x, nx.y);
+      }
+      if (w.k === 'spring') { // バネ：着地点へ 向かって 走りぬける（のると とぶ）
+        if (G.air > 0) { st.wi++; continue; }
+        const nx = wps[st.wi + 1]; return aim(nx.x, nx.y);
+      }
+      if (w.k === 'board' || w.k === 'ride') {
+        const pl = G.plats[w.p], q = M.platAt(pl, G.time), d = Math.hypot(G.x - q.x, G.y - q.y);
+        const on = Math.abs(G.x - q.x) <= 0.5 && Math.abs(G.y - q.y) <= 0.5;
+        if (w.k === 'board') {
+          if (on && d < 0.2) { st.wi++; continue; }
+          if (on || (q.dock === w.e && q.rem > 0.6)) return aim(q.x, q.y, 3, 1.4); // のりこむ時は きびきび
+          const a = wps[st.wi - 1]; return aim(a.x, a.y);
+        }
+        if (q.dock === w.e && d < 0.3 && q.rem > 0.3) { st.wi++; continue; }
+        return aim(q.x, q.y, 2, 1.2);
+      }
+      const d = Math.hypot(w.x - G.x, w.y - G.y);
+      const R = w.k === 'hole' ? 0.2 : w.k === 'run' ? 0.3 : w.k === 'arrow' ? 0.55 : w.k === 'dock' ? 0.25 : 0.32; // 矢印の上は押されるので そのマスに入ればよい
+      const done = w.k === 'hole' ? G.holes.some((h) => h.taken && Math.abs(h.x - w.x) < 0.01 && Math.abs(h.y - w.y) < 0.01)
+        : w.k === 'sw' ? G.doorsOpen : w.k === 'land' ? G.air <= 0 && d < 0.6 : d < R;
+      if (done && st.wi < wps.length - 1) { st.wi++; continue; }
+      return aim(w.x, w.y);
+    }
+    return [0, 0];
+  }
+  const snap = () => ({ x: G.x, y: G.y, vx: G.vx, vy: G.vy, air: G.air, z: G.z, time: G.time, phase: G.phase, anim: G.anim, pts: G.pts,
+    doorsOpen: G.doorsOpen, warpLock: G.warpLock, springLock: G.springLock, falls: G.falls, fallAt: G.fallAt, fallKind: G.fallKind,
+    holes: G.holes.map((h) => h.taken), cr: G.crumbles.map((k) => [k.state, k.t]), pl: G.plats.map((p) => [p.x, p.y, p.vx, p.vy]) });
+  const restore = (s) => {
+    for (const k of ['x', 'y', 'vx', 'vy', 'air', 'z', 'time', 'phase', 'anim', 'pts', 'doorsOpen', 'warpLock', 'springLock', 'falls', 'fallAt', 'fallKind']) G[k] = s[k];
+    G.holes.forEach((h, i) => { h.taken = s.holes[i]; });
+    G.crumbles.forEach((k, i) => { [k.state, k.t] = s.cr[i]; });
+    G.plats.forEach((p, i) => { [p.x, p.y, p.vx, p.vy] = s.pl[i]; });
+  };
+  const H = 192; // 1.6 秒
+  const sim = (st0, hold) => {
+    const s = snap(), st = { wi: st0.wi, jumps: 0 }; let k = 0;
+    for (; k < H; k++) {
+      const [a, b] = policy(st, hold); G.tiltX = a; G.tiltY = b; M.step(P.DT);
+      if (G.phase === 'fall') break;
+      if (G.phase === 'goalin' || G.phase === 'clear' || (!hold && st.wi >= st0.wi + 3)) { k = H; break; }
+    }
+    restore(s); return k;
+  };
+  const st = { wi: 0, jumps: 0 };
+  let t = 0, falls = 0, hold = false, tick = 0, holds = 0;
   while (t < maxT) {
     if (G.phase === 'clear' || G.phase === 'goalin') { M.step(P.DT); t += P.DT; if (G.phase === 'clear') break; continue; }
     if (G.phase === 'fall') { falls++; break; }
-    let w = wps[Math.min(wi, wps.length - 1)];
-    let tx = w.x, ty = w.y;
-    if (w.k === 'jump') { // 穴の手前：着地点へ向かって走り、0.3 マス過ぎたら タップ
-      const nx = wps[wi + 1], ux = Math.sign(Math.round(nx.x - w.x)), uy = Math.sign(Math.round(nx.y - w.y));
-      tx = nx.x; ty = nx.y;
-      const along = (G.x - w.x) * ux + (G.y - w.y) * uy;
-      if (along > 0.3 && G.air <= 0) { M.jump(); jumps++; wi++; }
-    } else {
-      const d = Math.hypot(w.x - G.x, w.y - G.y);
-      const R = w.k === 'hole' ? 0.2 : w.k === 'run' ? 0.3 : w.k === 'arrow' ? 0.55 : 0.32; // 矢印の上は押されるので そのマスに入ればよい
-      const done = w.k === 'hole' ? G.holes.some((h) => h.taken && Math.abs(h.x - w.x) < 0.01 && Math.abs(h.y - w.y) < 0.01)
-        : w.k === 'sw' ? G.doorsOpen : w.k === 'land' ? G.air <= 0 && d < 0.6 : d < R;
-      if (done && wi < wps.length - 1) { wi++; continue; }
-      if (w.k === 'run') { const nx = wps[wi + 1]; if (nx) { /* 助走：向きを先にそろえる */ } }
+    const wk = wps[Math.min(st.wi, wps.length - 1)].k;
+    if (look && tick % 6 === 0) {
+      if (wk === 'board' || wk === 'ride') hold = false;
+      else { const g = sim(st, false); if (g >= H) hold = false; else { const h = sim(st, true); hold = h > g; } }
     }
-    // 矢印の上では おされる分を 反対に傾けて 打ち消す（人も 押されると感じたら 逆に傾ける）
-    const row = G.stage.map[Math.floor(G.y)] || '', ar = AR[row[Math.floor(G.x)]] || [0, 0];
-    const ff = G.air <= 0 ? P.ONEWAY_ACC / P.ACC : 0;
-    G.tiltX = cl(1.2 * (tx - G.x) - 0.9 * G.vx - ar[0] * ff);
-    G.tiltY = cl(1.2 * (ty - G.y) - 0.9 * G.vy - ar[1] * ff);
+    if (hold) holds++;
+    tick++;
+    const [a, b] = policy(st, hold); G.tiltX = a; G.tiltY = b;
     M.step(P.DT); t += P.DT;
   }
   const taken = G.holes.filter((h) => h.taken).length;
-  return { clear: G.phase === 'clear', time: +G.time.toFixed(2), falls, jumps, taken, holes: G.holes.length,
-    pos: [+G.x.toFixed(2), +G.y.toFixed(2)], wi, nw: wps.length, target: G.stage.target };
+  return { clear: G.phase === 'clear', time: +G.time.toFixed(2), falls, jumps: st.jumps, taken, holes: G.holes.length, ball: G.ball.id,
+    pos: [+G.x.toFixed(2), +G.y.toFixed(2)], wi: st.wi, nw: wps.length, target: G.stage.target, holds: +(holds / 120).toFixed(1) };
 })"""
+
+
+async def run_stage(pg, i, st, ball):
+    """1つの面を 1つの玉で 自動クリア。31面からは 先読みあり・木の玉は 矢印を 横へ 長く 進まない"""
+    hard = st["no"] > 30
+    pl = plan(st["map"], ball, strict_arrow=hard and ball == "wood")
+    if not pl: return None
+    wps = waypoints(st["map"], pl)
+    r = await pg.evaluate(BOT_JS, [i, wps, 180, ball, hard])
+    r["good"] = r["clear"] and r["falls"] == 0 and r["taken"] == r["holes"] and r["ball"] == ball
+    return r
 
 
 async def main():
@@ -192,27 +302,31 @@ async def main():
             if s.count('S') != 1 or s.count('G') != 1: bad.append(f"{st['no']}: S/G")
             if ('K' in s) != ('D' in s): bad.append(f"{st['no']}: スイッチと扉は組で")
             if not (st.get("name") and st.get("hint") and st.get("target")): bad.append(f"{st['no']}: 名前・ひとこと・目標")
-        ok(f"A3 面の地図のきまり（{len(stages)}面）", not bad and len(stages) >= 30, bad[:6])
+        ok(f"A3 面の地図のきまり（{len(stages)}面）", not bad and len(stages) >= 50, bad[:6])
 
-        # A1 自動クリア
+        # A1 自動クリア（1〜30面は 木の玉。31面からは 使える玉 ぜんぶで ためして 解けた玉を 記録）
+        await pg.evaluate("__meiro.save.stages[30]={best:1,stars:1}")   # 鉄球を 使えるように
         rows = []
         fails = []
         for i, st in enumerate(stages):
-            pl = plan(st["map"])
-            if not pl:
-                fails.append(f"{st['no']}: 道すじなし"); rows.append((st["no"], st["name"], None, None, st["target"])); continue
-            wps = waypoints(st["map"], pl)
-            r = await pg.evaluate(BOT_JS, [i, wps, 180])
-            good = r["clear"] and r["falls"] == 0 and r["taken"] == r["holes"]
-            if not good: fails.append(f"{st['no']}: {r}")
-            rows.append((st["no"], st["name"], r["time"] if good else None, r, st["target"]))
-            print(f"  {st['no']:2d} {st['name']}: {'クリア' if good else 'だめ'} {r['time']}秒 目標{st['target']} ジャンプ{r['jumps']} 穴{r['taken']}/{r['holes']}" + ("" if good else f"  {r}"), flush=True)
-        ok("A1 全部の面を 自動操作でクリア（落ちずに・点数の穴 全部）", not fails, fails[:5])
+            balls = ["wood"] if st["no"] <= 30 else BALL_TRY
+            res = {}
+            for ball in balls:
+                r = await run_stage(pg, i, st, ball)
+                res[ball] = r
+            good = {b: r for b, r in res.items() if r and r["good"]}
+            best = min(good.values(), key=lambda r: r["time"]) if good else None
+            if not good: fails.append(f"{st['no']}: {res}")
+            rows.append((st["no"], st["name"], best["time"] if best else None, good, st["target"]))
+            desc = "  ".join(f"{b}:{'○' if r and r['good'] else '×'}{(r['time'] if r else '道なし')}" + ("" if not r or r['good'] else f"(落{r['falls']} 穴{r['taken']}/{r['holes']} wi{r['wi']}/{r['nw']} {r['pos']})") for b, r in res.items())
+            print(f"  {st['no']:2d} {st['name']}: {'クリア' if good else 'だめ'} 目標{st['target']}  {desc}", flush=True)
+        await pg.evaluate("delete __meiro.save.stages[30]")
+        ok("A1 全部の面を 自動操作でクリア（落ちずに・点数の穴 全部。31面からは 使える玉の どれか1つで）", not fails, fails[:5])
         with open(os.path.join(SHOTS, "stages.tsv"), "w") as f:
-            f.write("面\t名前\t自動クリア秒\t×1.6\t目標\n")
-            for no, nm, t, r, tg in rows:
-                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\n")
-        off = [(no, t, tg) for no, nm, t, r, tg in rows if t and not (1.4 <= tg / t <= 2.0)]
+            f.write("面\t名前\t自動クリア秒(いちばん速い玉)\t×1.6\t目標\t解けた玉(秒)\n")
+            for no, nm, t, good, tg in rows:
+                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\t{' '.join(f'{b}:{r['time']}' for b, r in good.items())}\n")
+        off = [(no, t, tg) for no, nm, t, g, tg in rows if t and not (1.4 <= tg / t <= 2.0)]
         ok("A2 目標タイム ＝ 自動クリア ×1.4〜2.0（仮置き）", not off, off[:6])
 
         # A5 一方通行・スイッチ扉（作った小さな面で）
@@ -265,7 +379,7 @@ async def main():
         ok("A6 25面：おされる矢印から 横へ ぬけるには 逆らう（傾きの大きさ1で ぬけられる）", a6["up25"]["fell"] and not a6["esc25"]["fell"] and a6["esc25"]["y"] < 4.5, (a6["up25"], a6["esc25"]))
         ok("A6 21面：下りの矢印で 逆らわないと 穴・逆らうと 出口で止まれる", a6["ride21"]["fell"] and not a6["slow21"]["fell"] and 5.0 < a6["slow21"]["y"] < 6.5, (a6["ride21"], a6["slow21"]))
 
-        # A4 面えらび 30面
+        # A4 面えらび 全部の面
         await pg.evaluate("(()=>{const s={stages:{}};for(let i=1;i<=MEIRO_STAGES.length;i++)s.stages[i]={best:1234,stars:1|((i%4)<<1)};localStorage.setItem('meiro.save',JSON.stringify(s))})()")
         bad = []
         for w, h in ((320, 568), (390, 844), (430, 932)):
@@ -292,7 +406,7 @@ async def main():
             if await pg.is_visible("#ovBall"): await pg.click("[data-ball='wood']"); await pg.wait_for_timeout(200)  # 30面までクリア済み＝玉えらびが出る
             if await pg.evaluate("__meiro.G.stage.no") != len(stages): bad.append((w, "最後の面が始まらない"))
             await pg.screenshot(path=f"{SHOTS}/a4-play-last-{w}.png")
-        ok("A4 面えらび 30面：320/390/430 幅で はみ出さない・最後まで押せる", not bad, bad[:3])
+        ok(f"A4 面えらび {len(stages)}面：320/390/430 幅で はみ出さない・最後まで押せる", not bad, bad[:3])
 
         ok("ページのエラー 0", not errs, errs[:5])
         await br.close()
