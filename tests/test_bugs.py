@@ -4,6 +4,7 @@
   X1 こわれた・古い 保存データ（localStorage）でも 起動して 面を始められる（stages が null・配列・文字・数でない値・感度が文字 など）
   X2 30面クリアの すぐ後（知らせが出る 0.9秒の前）に「つぎの面」を押しても エラーにならない（知らせは 1回だけ）
   X4 クリアの タイムは 0.1秒に まるめて ★2・はやさの点・玉ごとの記録に使う（「12.0 秒（目標 12 秒）」なら ★2）
+  X5 画面が 横に 回ったとき（自動回転）：傾きを 画面の向きに 合わせる（90°＝本体を 左へ 回した：本体の右が 下 → 画面の 上へ／270°＝下へ／180°＝反対）。縦は 今まで通り
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -125,6 +126,21 @@ async def main():
             got.append(await pg.evaluate("({info: document.getElementById('clearInfo').textContent, star2: !document.querySelectorAll('#clearStars span')[1].classList.contains('off'), rec: __meiro.save.stages[1]})"))
         ok("X4 12.0 秒なら ★2・12.1 秒なら なし（表示と ★が 合う）", "12.0 秒" in got[0]["info"] and got[0]["star2"] and got[0]["rec"]["bt"]["wood"] == 12.0
            and "12.1 秒" in got[1]["info"] and not got[1]["star2"], got)
+        allerrs += errs
+        await ctx.close()
+
+        # X5 画面の 回り
+        ctx, pg, errs = await page(br, ONCE(NO_TUT))
+        await pg.goto(URL)
+        rot = await pg.evaluate("""(()=>{const o=__meiro.orient, out={}; o.ok=true; o.base={b:30,g:0};
+          for (const A of [0,90,180,270]) { Object.defineProperty(screen.orientation,'angle',{get:()=>A,configurable:true});
+            o.beta=30; o.gamma=10; const r=o.offset(); o.beta=40; o.gamma=0; const f=o.offset();
+            out[A]={right:[Math.round(r.x)+0,Math.round(r.y)+0], front:[Math.round(f.x)+0,Math.round(f.y)+0]}; }
+          return out;})()""")
+        # 90°＝本体を 左へ 回した（本体の上が 左）：本体の右を 下げる → 画面の上へ／本体の上を 上げる（beta＋）→ 画面の右へ
+        exp = {"0": {"right": [10, 0], "front": [0, 10]}, "90": {"right": [0, -10], "front": [10, 0]},
+               "180": {"right": [-10, 0], "front": [0, -10]}, "270": {"right": [0, 10], "front": [-10, 0]}}
+        ok("X5 画面の 回りに 合わせた 傾き（0・90・180・270°）", rot == exp, rot)
         allerrs += errs
         await ctx.close()
 

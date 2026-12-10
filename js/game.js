@@ -733,6 +733,12 @@
     newBallNext = null; overlay('ovNewBall', true); sfx('coin');
   }
 
+  // 画面の 回り（0・90・180・270 度）。古い iOS は window.orientation（-90 など）
+  const screenAngle = () => {
+    const so = window.screen && screen.orientation;
+    const a = so && typeof so.angle === 'number' ? so.angle : typeof window.orientation === 'number' ? window.orientation : 0;
+    return ((a % 360) + 360) % 360;
+  };
   // ---- 入力：かたむけ（DeviceOrientation） ----
   const orient = {
     ok: false, asked: false, granted: false, beta: null, gamma: null, timer: 0, listening: false,
@@ -793,7 +799,12 @@
     offset() {
       if (!this.ok || !this.base || this.beta == null) return null;
       let db = this.beta - this.base.b; if (db > 180) db -= 360; if (db < -180) db += 360;
-      return { x: this.gamma - this.base.g, y: db };
+      const gx = this.gamma - this.base.g;
+      // 画面が 横に 回っているとき（スマホの 自動回転）は 画面の 向きに 合わせる（beta・gamma は 本体の 縦向きの 軸）
+      const a = screenAngle() * Math.PI / 180;
+      if (!a) return { x: gx, y: db };
+      const cs = Math.round(Math.cos(a)), sn = Math.round(Math.sin(a));
+      return { x: gx * cs + db * sn, y: -gx * sn + db * cs }; // 90°＝本体を 左へ 回した（上が 左）：本体の右は 画面の上・本体の下は 画面の右
     },
     read() {
       this.finishCal();
