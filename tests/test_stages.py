@@ -14,12 +14,12 @@
       51面からは 氷の玉も（61面から ゴムも）。くずれる床（1回だけ 通れる）・穴2つ以上の ジャンプ（止まらずに 助走。氷の玉は 矢印か 長い助走で 穴4つまで）・
       すべる床（止まれる速さを 見こして 傾ける）にも 対応
       71面からは ワープ（入って ペアから出る）・開閉床（先読みで 待つ）・風（押される分を 打ち消す）にも 対応。
-      ジャンプなしでも ためして（解けない玉は ジャンプなしで 解けたら 記録）、ジャンプの近道の 差を stages.tsv に書く
+      ジャンプなしでも ためして（解けない玉は ジャンプなしで 解けたら 記録）、ジャンプの近道の 差を stages.tsv に書く（区切りD から 全部の面で）
   A2 目標タイム（stages.js）が 自動クリア時間 ×1.4〜2.0 の間（仮置き）
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
   A4 面えらびが 50面でも 320/390/430 幅で はみ出さない・最後の面まで押せる
   A5 新しい床（一方通行・スイッチ扉）の動き
-  A7 71面から：ジャンプありが ジャンプなしより 20% 以上 速いのは ジャンプが主役の面（stages.js の jumpMain）だけ
+  A7 全部の面で（12/10 区切りD から。前は 71面から）：ジャンプありが ジャンプなしより 20% 以上 速いのは ジャンプが主役の面（stages.js の jumpMain）だけ
   A6 21・25面：反対に傾けないと 矢印の出口の先の穴へ／まちがいの矢印でもどる／おされる矢印から 横へ ぬけられる
   全体 ページのエラー 0
 """
@@ -361,13 +361,12 @@ async def main():
         for i, st in enumerate(stages):
             balls = ["wood"] if st["no"] <= 30 else ball_try(st["no"])
             res = {}
-            nj = {}   # 71面から：ジャンプなしの 自動クリア（ジャンプの近道が 大きく 得に なっていないかを 見る）
+            nj = {}   # ジャンプなしの 自動クリア（ジャンプの近道が 大きく 得に なっていないかを 見る）
             for ball in balls:
                 r = await run_stage(pg, i, st, ball)
-                if st["no"] > 70:
-                    rn = await run_stage(pg, i, st, ball, nojump=True)
-                    if rn and rn["good"]: nj[ball] = rn["time"]
-                    if not (r and r["good"]) and rn and rn["good"]: r = rn   # ジャンプなしなら 解ける玉も 記録
+                rn = await run_stage(pg, i, st, ball, nojump=True)   # 12/10 区切りD から 全部の面で
+                if rn and rn["good"]: nj[ball] = rn["time"]
+                if not (r and r["good"]) and rn and rn["good"]: r = rn   # ジャンプなしなら 解ける玉も 記録
                 res[ball] = r
             good = {b: r for b, r in res.items() if r and r["good"]}
             best = min(good.values(), key=lambda r: r["time"]) if good else None
@@ -375,19 +374,19 @@ async def main():
             rows.append((st["no"], st["name"], best["time"] if best else None, good, st["target"], min(nj.values()) if nj else None))
             desc = "  ".join(f"{b}:{'○' if r and r['good'] else '×'}{(r['time'] if r else '道なし')}" + ("" if not r or r['good'] else f"(落{r['falls']} 穴{r['taken']}/{r['holes']} wi{r['wi']}/{r['nw']} {r['pos']})") for b, r in res.items())
             print(f"  {st['no']:2d} {st['name']}: {'クリア' if good else 'だめ'} 目標{st['target']}  {desc}", flush=True)
-            if st["no"] > 70: print(f"     ジャンプなし: {nj or '解けない'}", flush=True)
+            print(f"     ジャンプなし: {nj or '解けない'}", flush=True)
         await pg.evaluate("[30,50,60].forEach(n=>delete __meiro.save.stages[n])")
         ok("A1 全部の面を 自動操作でクリア（落ちずに・点数の穴 全部。31面からは 使える玉の どれか1つで）", not fails, fails[:5])
         with open(os.path.join(SHOTS, "stages.tsv"), "w") as f:
-            f.write("面\t名前\t自動クリア秒(いちばん速い玉)\t×1.6\t目標\t解けた玉(秒)\tジャンプなし(秒・71面から)\n")
+            f.write("面\t名前\t自動クリア秒(いちばん速い玉)\t×1.6\t目標\t解けた玉(秒)\tジャンプなし(秒)\tいちばん速い玉\n")
             for no, nm, t, good, tg, tn in rows:
-                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\t{' '.join(f'{b}:{r['time']}' for b, r in good.items())}\t{tn if tn else ('解けない' if no > 70 else '')}\n")
+                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\t{' '.join(f'{b}:{r['time']}' for b, r in good.items())}\t{tn if tn else '解けない'}\t{min(good, key=lambda b: good[b]['time']) if good else ''}\n")
         off = [(no, t, tg) for no, nm, t, g, tg, tn in rows if t and not (1.4 <= tg / t <= 2.0)]
         ok("A2 目標タイム ＝ 自動クリア ×1.4〜2.0（仮置き）", not off, off[:6])
-        # A7 ジャンプの近道（オーナー 12/10）：71面から ジャンプが主役の面（jumpMain）でなければ ジャンプありが ジャンプなしより 20% 以上 速くない
+        # A7 ジャンプの近道（オーナー 12/10）：全部の面で（区切りD から 1〜70面にも）ジャンプが主役の面（jumpMain）でなければ ジャンプありが ジャンプなしより 20% 以上 速くない
         jm = {st["no"] for st in stages if st.get("jumpMain")}
-        big = [(no, t, tn) for no, nm, t, g, tg, tn in rows if no > 70 and no not in jm and t and tn and t < tn * 0.8]
-        ok(f"A7 71面から ジャンプの近道が 20% 以上 速いのは ジャンプが主役の面だけ（主役：{sorted(jm)}）", not big, big[:6])
+        big = [(no, t, tn) for no, nm, t, g, tg, tn in rows if no not in jm and t and tn and t < tn * 0.8]
+        ok(f"A7 全部の面で ジャンプの近道が 20% 以上 速いのは ジャンプが主役の面だけ（主役：{sorted(jm)}）", not big, big[:6])
 
         # A5 一方通行・スイッチ扉（作った小さな面で）
         a5 = await pg.evaluate(r"""(()=>{const M=__meiro,G=M.G,P=M.P;const out={};
