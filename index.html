@@ -158,6 +158,21 @@
     </div>
   </div>
 
+  <!-- 横向きで ホーム・面えらび・設定・玉えらびを 開いたとき（Web では 向きを 固定できないので 案内だけ。遊ぶ画面は 横向きでも 遊べる） -->
+  <div id="ovRotate" class="overlay rotate" hidden role="alert">
+    <div class="card">
+      <svg class="rot-fig" viewBox="0 0 120 90" aria-hidden="true">
+        <rect x="12" y="30" width="56" height="34" rx="6" fill="#fff8e8" stroke="#8e5a2b" stroke-width="3" opacity=".45"/>
+        <g class="rot-phone"><rect x="70" y="8" width="34" height="58" rx="6" fill="#fff8e8" stroke="#8e5a2b" stroke-width="3"/>
+        <circle cx="87" cy="58" r="2.5" fill="#8e5a2b"/></g>
+        <path d="M44 22 q14 -16 30 -8" fill="none" stroke="#e0531f" stroke-width="3" stroke-linecap="round"/>
+        <path d="M70 8 l5 7 l-8 2 z" fill="#e0531f"/>
+      </svg>
+      <p class="rot-msg">スマホを たてに もどしてね</p>
+      <p class="info">ゲーム中だけ 横向きでも あそべます</p>
+    </div>
+  </div>
+
 </div>
 <script src="js/stages.js"></script>
 <script src="js/balls.js"></script>

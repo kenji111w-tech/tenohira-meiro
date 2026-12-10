@@ -99,12 +99,13 @@
   const MUSIC = window.MeiroMusic;
   function show(id) {
     screens.forEach((s) => { $(s).hidden = s !== id; });
+    orientUI();
     if (id !== 'scrPlay') closeTut();
     // 音楽：タイトルと面えらびは title、遊ぶ画面は play（boss: true の面は戦いの曲 boss）。切りかえはクロスフェード
     MUSIC.setTrack(id === 'scrPlay' ? (G.stage && G.stage.boss ? 'boss' : 'play') : 'title');
     MUSIC.duck(false);
   }
-  function overlay(id, on) { $(id).hidden = !on; }
+  function overlay(id, on) { $(id).hidden = !on; if (id !== 'ovRotate' && typeof orientUI === 'function') orientUI(); }
 
   // ---- 音（WebAudio で短い音） ----
   let ac = null;
@@ -243,6 +244,7 @@
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
+    if (recal) { G.rotRecal = false; G.recalNext = false; }
     G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null; G.springLock = null;
     G.crumbles.forEach((k) => { k.state = 0; k.t = 0; });
     G.plats.forEach((pl) => { const q = platAt(pl, 0); pl.x = q.x; pl.y = q.y; pl.vx = pl.vy = 0; });
@@ -278,7 +280,11 @@
       G.anim += dt;
       const tgt = G.phase === 'fall' ? G.fallAt : G.goal;
       G.x += (tgt.x - G.x) * Math.min(1, dt * 12); G.y += (tgt.y - G.y) * Math.min(1, dt * 12);
-      if (G.phase === 'fall' && G.anim > 0.8) { G.falls++; resetBall(false); toast('もういちど！', 800); }
+      if (G.phase === 'fall' && G.anim > 0.8) {
+        G.falls++;
+        if (G.recalNext) { G.recalNext = false; resetBall(true); } // 落ちている途中に 画面が 回った → 基準を とり直す
+        else { resetBall(false); toast('もういちど！', 800); }
+      }
       if (G.phase === 'goalin' && G.anim > 0.7) finish();
       return;
     }
@@ -916,7 +922,29 @@
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.clearRect(0, 0, w, h);
     LOOK.drawBoard(bctx, G.stage, lay, L);
   }
-  window.addEventListener('resize', layout);
+  // ---- 横向き（ver 1.0）：横長で 高さ 540 まで＝スマホの 横向き ----
+  // 遊ぶ画面（ゲーム中・ひとやすみ・クリア）は 横向きの レイアウト（css の .land）。ホーム・面えらび・設定・玉えらびは 縦向きのまま → 案内
+  const isLand = () => window.innerWidth > window.innerHeight && window.innerHeight <= 540;
+  let wasLand = null;
+  function orientUI() {
+    const land = isLand();
+    document.documentElement.classList.toggle('land', land);
+    const portraitOnly = $('scrPlay').hidden || ['ovSettings', 'ovBall', 'ovNewBall'].some((id) => !$(id).hidden);
+    $('ovRotate').hidden = !(land && orient.hasTouch() && portraitOnly);
+    if (wasLand !== null && land !== wasLand && orient.hasTouch()) rotated();
+    wasLand = land;
+  }
+  // 遊んでいる途中に 画面が 回った（傾けすぎて 自動回転）→ ひとやすみ。つづけるときに「そのまま 持っていてね」で 基準を とり直す
+  function rotated() {
+    if ($('scrPlay').hidden || !G.stage) return;
+    if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut' && G.phase !== 'fall') return;
+    G.rotRecal = true;
+    if (!G.paused) togglePause(true);
+  }
+  const relayout = () => { orientUI(); layout(); };
+  window.addEventListener('resize', relayout);
+  window.addEventListener('orientationchange', () => setTimeout(relayout, 250));
+  if (window.screen && screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(relayout, 250));
 
   function draw(t) {
     if (!lay) return;
@@ -1074,6 +1102,15 @@
     // 落ちている途中（fall）も 止められる（画面を はなれた時に 止まらず、もどると 動いていた）
     if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut' && G.phase !== 'fall') return;
     // まっすぐの基準を とっている途中で 止めた → つづけるときに とりなおす（止めている間の 持ち方を 使わない）
+    // 画面が 回って 止まった → つづけるときに 基準を とり直す（玉は 止めて、基準が とれるまで 動かさない）
+    if (!on && G.paused && G.rotRecal && $('ovPermit').hidden) {
+      G.rotRecal = false;
+      if (tiltActive()) {
+        if (G.phase === 'play') { G.phase = 'ready'; G.anim = 0; G.vx = G.vy = 0; }
+        else if (G.phase === 'tut') { orient.calibrate(P.CAL_MS); toast('そのまま持っていてね', P.CAL_MS + 200); }
+        else if (G.phase === 'fall') G.recalNext = true; // 落ちて もどるときに とる
+      }
+    }
     if (!on && G.paused && G.phase === 'ready' && orient.ok) { orient.calibrate(P.CAL_MS); G.anim = 0; toast('そのまま持っていてね', P.CAL_MS + 200); }
     // 「傾けで遊ぶ」の 許可を まだ 答えていない（iOS）：つづけても 止めたまま（許可の 画面に もどる）
     if (!on && !$('ovPermit').hidden) { overlay('ovPause', false); return; }
@@ -1161,9 +1198,10 @@
     LOOK.drawChara(x, 120, 132, 80, L, { lx: 0.2, ly: 0.1 });
   })();
 
+  orientUI();
   MUSIC.setEnabled(settings.music !== false);
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, music: MUSIC };
+  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, music: MUSIC, togglePause };
 })();
