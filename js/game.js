@@ -278,7 +278,7 @@
       pl.vx = (q.x - pl.x) / dt; pl.vy = (q.y - pl.y) / dt; pl.x = q.x; pl.y = q.y;
     }
     if (onGround) {
-      const grip = onIce ? P.ICE_GRIP : 1; // すべる床：かたむきが 効きにくい
+      const grip = onIce ? P.ICE_GRIP * (B.slip || 1) : 1; // すべる床：かたむきが 効きにくい（玉の slip：氷の玉は もっと 効かない・ゴムは 効きやすい）
       const rev = G.rev && tileAt(G.x, G.y) === 'R' ? -1 : 1; // 重力が変わる床：かたむきの向きが 反対（左右・上下とも）
       ax = G.tiltX * B.acc * grip * rev; ay = G.tiltY * B.acc * grip * rev;
       // 一方通行の床：矢印の向きに押される（鉄球は 押されにくい）
@@ -465,7 +465,8 @@
       if (best.hyp) {
         if (!inTri) { G.x = best.qx + (G.x - best.qx) / best.d * P.R; G.y = best.qy + (G.y - best.qy) / best.d * P.R; }
         const vn = G.vx * hx + G.vy * hy;
-        const out = Math.max(vn < 0 ? -vn * P.BUMP_E : 0, P.BUMP_KICK * B.push);
+        const bk = B.bump || 1; // 玉の bump：ゴムは バンパーで はねすぎる
+        const out = Math.max(vn < 0 ? -vn * P.BUMP_E * bk : 0, P.BUMP_KICK * B.push * bk);
         if (vn < out) { G.vx += (out - vn) * hx; G.vy += (out - vn) * hy; sfx('boing'); }
       } else pushOut(best.qx, best.qy, P.R, 0, 0, B.bounce, 0);
     }

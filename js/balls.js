@@ -6,6 +6,8 @@
 //   bounce 木の壁で はね返る速さ（当たった速さの割合）
 //   arrow 一方通行の床に 押される強さ（木の玉＝1）
 //   push  羽根・ピストン・バンパーに はじかれる強さ（木の玉＝1。重いほど小さい）
+//   slip  すべる床（~）での かたむきの効きの倍率（ない＝1。氷の玉 0.55＝止まれない・ゴム 1.6＝すべりにくい）
+//   bump  三角バンパーで はじかれる倍率（ない＝1。ゴム 1.5＝はねすぎる）
 //   magnet 磁石に 引かれる／押される（鉄球だけ）
 //   roll  ころがる音（null＝なし。数字＝低い音のフィルタの高さ Hz）
 // unlock：この面を クリアすると 使える（0＝最初から）。【仮決め】ここだけ変えれば よい
@@ -37,9 +39,9 @@ window.MEIRO_BALLS = [
   },
   {
     id: 'ice', name: '氷の玉', unlock: 50,
-    acc: 5.5, damp: 0.04, vmax: 9.5, bounce: 0.45, arrow: 1, push: 1, magnet: false, roll: null,
+    acc: 5.5, damp: 0.04, vmax: 9.5, bounce: 0.45, arrow: 1, push: 1, slip: 0.55, magnet: false, roll: null,
     color: ['#bfe9fb', '#6cb8dc', '#2f78a3'],
-    lines: ['すべって 止まりにくい', 'まっすぐの道は とても速い（早めに 反対へ かたむけて 止まろう）'],
+    lines: ['すべって 止まりにくい', 'まっすぐの道は とても速い（早めに 反対へ かたむけて 止まろう）', 'すべる床では ほとんど 止まれない'],
     practice: {
       name: 'ためしてみよう：氷の玉', hint: '長い道は 速い。穴の手前で 止まって 曲がろう',
       map: [
@@ -58,9 +60,9 @@ window.MEIRO_BALLS = [
   },
   {
     id: 'rubber', name: 'ゴムの玉', unlock: 60,
-    acc: 6.5, damp: 0.3, vmax: 7.5, bounce: 0.85, arrow: 1, push: 1, magnet: false, roll: null,
+    acc: 6.5, damp: 0.3, vmax: 7.5, bounce: 0.85, arrow: 1, push: 1, slip: 1.6, bump: 1.5, magnet: false, roll: null,
     color: ['#f0525a', '#a81f2a', '#5c1218'],
-    lines: ['壁で よく はずむ', '勢いが へりにくい（はね返りで 向きを かえられる）'],
+    lines: ['壁で よく はずむ', '勢いが へりにくい（はね返りで 向きを かえられる）', 'すべる床でも すべりにくい・バンパーで はねすぎる'],
     practice: {
       name: 'ためしてみよう：ゴムの玉', hint: '右の壁に ぶつけて はね返り、左上の ゴールへ',
       map: [

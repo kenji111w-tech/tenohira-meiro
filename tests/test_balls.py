@@ -9,7 +9,7 @@
   B2 30面を クリアすると 「鉄球が 手に入った！」→ ためしてみる（説明 → ころがすと始まる → ゴールで「できた！」→ 面えらび）
   B3 そのあと 面を押すと 玉えらび（木・鉄は えらべる／氷・ゴムは 鍵で押せない）。知らせは 1回だけ
   B4 最高タイムは 玉ごとに（save.stages[n].bt）。玉えらびに 出る
-  B5 解放の面は balls.js の unlock だけ（鉄30/氷50/ゴム60。12/10 オーナー指示）。50面で 氷（60面は まだ無いので 数字だけ）
+  B5 解放の面は balls.js の unlock だけ（鉄30/氷50/ゴム60。12/10 オーナー指示）。50面で 氷・60面で ゴム
   B6 設定「操作の説明を もう一度見る」で 玉の知らせも また出る
   B7 玉えらび・知らせが 320 幅で はみ出さない
   全体 ページのエラー 0
@@ -141,17 +141,17 @@ async def main():
         ok("B4 最高タイムは 玉ごと（遅い記録で 上書きしない）・クリア画面と 玉えらびに出る", bt == {"iron": 9.0, "wood": 12.3} and "鉄球の さいこうタイム 9.0" in info_iron and recs[:2] == ["さいこう 12.3 秒", "さいこう 9.0 秒"], (bt, info_iron, recs))
         await pg.click("#btnBallBack")
 
-        # ---------- B5 50面（氷）・60面（ゴム：面がまだ無いので 数字だけ） ----------
+        # ---------- B5 50面（氷）・60面（ゴム） ----------
         un = await pg.evaluate("__meiro.BALLS.map(b=>[b.id,b.unlock])")
         res = {}
-        for no, bid in ((50, "ice"),):
+        for no, bid in ((50, "ice"), (60, "rubber")):
             await pg.evaluate(f"(()=>{{const s=JSON.parse(localStorage.getItem('meiro.save'));for(let i=1;i<{no};i++)s.stages[i]=s.stages[i]||{{best:1000,stars:1}};localStorage.setItem('meiro.save',JSON.stringify(s))}})()")
             await pg.goto(URL); await pg.click("#btnStart"); await pg.click(f"[data-stage='{no}']"); await pg.wait_for_timeout(200)
             if await pg.is_visible("#ovBall"): await pg.click("[data-ball='wood']"); await pg.wait_for_timeout(200)
             await pg.evaluate(f"({fin})(5)"); await pg.wait_for_timeout(1300)
             res[no] = await pg.evaluate("[document.getElementById('nbName').textContent, !document.getElementById('ovNewBall').hidden]")
             await pg.click("#btnNbLater")
-        ok("B5 解放は unlock（鉄30/氷50/ゴム60）：50面で 氷", un == [["wood", 0], ["iron", 30], ["ice", 50], ["rubber", 60]] and res[50] == ["氷の玉が 手に入った！", True], (un, res))
+        ok("B5 解放は unlock（鉄30/氷50/ゴム60）：50面で 氷・60面で ゴム", un == [["wood", 0], ["iron", 30], ["ice", 50], ["rubber", 60]] and res[50] == ["氷の玉が 手に入った！", True] and res[60] == ["ゴムの玉が 手に入った！", True], (un, res))
 
         # ---------- B6 もう一度見る ----------
         await pg.click("#btnClearSelect"); await pg.click("#btnSelectBack"); await pg.click("#btnTitleSettings"); await pg.click("#btnTutAgain"); await pg.click("#btnSettingsClose")

@@ -5,8 +5,8 @@
   G2 磁石（はね返す N）：鉄球は 押し出される（失敗にならない）。とどく距離（2.5マス）の外は 何もない
   G3 回る羽根（F・+）：当たると はじかれる（鉄球は 木より 弱く）。ジャンプ中は 当たらない。十字は 4本
   G4 ピストン（P）：2.4秒ごと（1.2秒休む→出る）。出る途中に当たると 押し出される（木 7・鉄 3.15 マス/秒）。休んでいる時は 何もない
-  G5 すべる床（~）：手をはなしても ほとんど へらない・傾きが 効きにくい
-  G6 三角バンパー（1〜4）：ななめの面で 強く はね返す（木は 5 以上）。ほかの辺は 木の壁と同じ
+  G5 すべる床（~）：手をはなしても ほとんど へらない・傾きが 効きにくい。G5b 玉の slip（氷の玉は 止まれない・ゴムは すべりにくい）
+  G6 三角バンパー（1〜4）：ななめの面で 強く はね返す（木は 5 以上）。ほかの辺は 木の壁と同じ。G6b ゴムは はねすぎる（bump）
   G7 ワープ（W X Y Z）：入ると ペアの穴から 同じ速さで出る。すぐには もどらない
   G8 開閉床（T・t）：3秒ごと 最後の1秒 穴（T は 2.0秒から・t は 0.5秒から）。閉じている時は 床
   G9 1〜30面の地図には 仕かけの文字が 入っていない（面は 変えない）
@@ -99,8 +99,12 @@ async def main():
           use('ice','wood'); put(1.5, 6.5, 3, 0); run(1, 0, 0); out.floorV=+G.vx.toFixed(2);
           use('ice','wood'); put(1.5, 4.5); run(0.6, 1, 0); out.iceGo=+(G.x-1.5).toFixed(2);
           use('ice','wood'); put(1.5, 6.5); run(0.6, 1, 0); out.floorGo=+(G.x-1.5).toFixed(2);
+          // 玉の slip（12/10）：速さ3から 反対へ いちばん傾けて 0.6秒後の速さ（氷の玉は へりにくい・ゴムは よく へる）
+          out.stop={}; for (const b of ['wood','iron','ice','rubber']) { use('ice', b); put(1.5, 4.5, 3, 0); run(0.6, -1, 0); out.stop[b]=+G.vx.toFixed(2); }
           return out;})()""")
         ok("G5 すべる床：手をはなしても ほとんど へらない・傾きが 効きにくい", g5["iceV"] > 2.9 and g5["iceV"] > g5["floorV"] + 0.5 and g5["iceGo"] < g5["floorGo"] * 0.5, g5)
+        st5 = g5["stop"]
+        ok("G5b すべる床の 玉の ちがい（slip）：止まりにくい順 氷の玉 ＞ 鉄球 ＞ 木 ＞ ゴム", st5["ice"] > st5["iron"] > st5["wood"] > st5["rubber"], st5)
 
         # G6 三角バンパー 4（◢）は (3,3)：ななめの面は 左上を向く
         g6 = await pg.evaluate("""(()=>{const {G,P,use,put,run}=T;const out={};const n=Math.SQRT1_2;
@@ -109,6 +113,7 @@ async def main():
           use('bumper','wood'); put(4.6, 3.5, -3, 0); let vin=3; run(0.4,0,0,()=>{ if(G.vx<0){vin=-G.vx;return false;} return true; }); out.side=+(G.vx/vin).toFixed(2);
           return out;})()""")
         ok("G6 三角バンパー：ななめの面で 強く はね返す（木 5 以上・鉄は 弱い）・まっすぐの辺は 壁と同じ（40%）", g6["wood"]["vout"] >= 4.9 and g6["iron"]["vout"] < g6["wood"]["vout"] and g6["wood"]["dir"][0] < 0 and g6["wood"]["dir"][1] < 0 and abs(g6["side"] - 0.4) < 0.05, g6)
+        ok("G6b 三角バンパー：ゴムは はねすぎる（bump 1.5：木の 1.4倍 以上）", g6["rubber"]["vout"] >= g6["wood"]["vout"] * 1.4, (g6["rubber"], g6["wood"]))
 
         # G7 ワープ W：(5.5,5.5) ⇔ (1.5,3.5)
         g7 = await pg.evaluate("""(()=>{const {G,P,use,put,run}=T;use('warp','wood');put(4.6,5.5,2.5,0);let at=-1;

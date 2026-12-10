@@ -103,6 +103,10 @@
       box: mix(L.box, '#7f8a96', 0.5), boxGrain: mix(L.boxGrain, '#5a636d', 0.5), boxEdge: mix(L.boxEdge, '#3c434b', 0.5),
       paper: mix(L.paper, '#9aa6b2', 0.22), bolts: true,
     }),
+    ice: (L) => Object.assign({}, L, { // 氷の世界（51〜70面）：わくに 氷の青・床に うすい 水色を まぜる（すべる床より 白っぽく）
+      box: mix(L.box, '#a9cfe2', 0.5), boxGrain: mix(L.boxGrain, '#7fa9c0', 0.5), boxEdge: mix(L.boxEdge, '#4f7890', 0.5),
+      paper: mix(L.paper, '#eef7fc', 0.35),
+    }),
   };
   function drawBoard(ctx, stage, lay, L) {
     if (stage.area && AREA[stage.area]) L = AREA[stage.area](L);
