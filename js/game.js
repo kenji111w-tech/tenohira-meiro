@@ -10,7 +10,7 @@
   // ---- きまり（単位：マス・秒） ----
   const P = {
     DT: 1 / 120,          // 物理の刻み（固定）
-    ACC: 7,               // いちばん傾けたときの加速
+    ACC: 7,               // いちばんかたむけたときの加速
     DAMP: 0.35,           // ころがりの抵抗
     VMAX: 7,
     R: 0.32,              // 玉の半径
@@ -19,13 +19,13 @@
     PULL_ACC: 10,
     BOUNCE: 0.4,          // 壁ではね返る速さ（当たった速さの40%）
     JUMP_T: 0.5, JUMP_MINV: 3.0, JUMP_H: 0.5,
-    MAX_DEG: 25,          // この角度で最大の傾き
-    DEAD_DEG: 2,          // まっすぐの基準から この角度までは 傾き0（遊び）
+    MAX_DEG: 25,          // この角度で最大のかたむき
+    DEAD_DEG: 2,          // まっすぐの基準から この角度までは かたむき0（遊び）
     KNEE_DEG: 2,          // 遊びの先 この幅で なめらかに立ち上がる（段差なし）
     CAL_MS: 1000,         // 面の開始前に 持っている姿勢を平均する時間
-    DRAG_PX: 70,          // なぞる操作：この長さで最大の傾き
+    DRAG_PX: 70,          // なぞる操作：この長さで最大のかたむき
     TAP_MS: 250, MOVE_PX: 12,
-    ONEWAY_ACC: 8,        // 一方通行の床：上にいる間 矢印の向きに押す（いちばん傾けた 7 より少し強い）
+    ONEWAY_ACC: 8,        // 一方通行の床：上にいる間 矢印の向きに押す（いちばんかたむけた 7 より少し強い）
     SWITCH_R: 0.38,       // スイッチ：玉の中心がこの内に入ると 扉が開く
     // ---- 仕かけ（12/08 午後。仕組みだけ。今の30面には まだ出ていない） ----
     MAG_RANGE: 2.5,       // 磁石（M 引く／N はね返す）：この距離まで 鉄球に 力（中心で MAG_ACC、ふちで0）
@@ -33,7 +33,7 @@
     MAG_CATCH: 0.3,       // 引く磁石の中心から この内に入ると くっついて 失敗（スタートへ）
     FAN_L: 1.3, FAN_HALF: 0.08, FAN_SPD: 1.4, FAN_KICK: 3, // 回る羽根（F 1本／+ 十字）：腕の長さ・太さの半分・回る速さ(rad/秒)・はじく速さ
     PISTON_T: 2.4, PISTON_V: 7, // ピストン（P）：1回り2.4秒（1.2秒休む→0.15秒で出る→0.45秒そのまま→0.6秒でもどる）・押し出す速さ
-    ICE_GRIP: 0.35, ICE_DAMP: 0.02, // すべる床（~）：傾きの効き 35%・抵抗 0.02
+    ICE_GRIP: 0.35, ICE_DAMP: 0.02, // すべる床（~）：かたむきの効き 35%・抵抗 0.02
     BUMP_E: 1.0, BUMP_KICK: 5,  // 三角バンパー（1 2 3 4）：ななめの面で 当たった速さ×1.0 か 5 の大きいほうで はじく
     WARP_R: 0.3, WARP_OUT: 0.55, // ワープ（W X Y Z が2つずつ）：中心から0.3で ペアへ。出た穴から0.55はなれるまで もう一度は入らない
     TRAP_T: 3.0, TRAP_OPEN: 1.0, TRAP_WARN: 0.5, // 開閉床（T／t は半分ずれ）：3秒ごと 最後の1秒 穴が開く（その前0.5秒 点滅）
@@ -178,13 +178,13 @@
   };
   const tileAt = (x, y) => { const c = Math.floor(x), r = Math.floor(y); return r < 0 || c < 0 || r >= G.rows || c >= G.cols ? '#' : G.stage.map[r][c]; };
 
-  // recal：面の開始・やり直しのとき true（持っている姿勢を約1秒 平均して まっすぐの基準にする）
+  // recal：面の開始・やりなおしのとき true（持っている姿勢を約1秒 平均して まっすぐの基準にする）
   //        落ちて戻ったときは false（基準はそのまま）
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
     G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null;
-    if (G.tut) { if (!G.tut.done) G.tutPending = G.tut.kind; closeTut(); } // 説明の途中でやり直し → もう一度出す
+    if (G.tut) { if (!G.tut.done) G.tutPending = G.tut.kind; closeTut(); } // 説明の途中でやりなおし → もう一度出す
     if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
       G.phase = 'ready';
       orient.calibrate(P.CAL_MS);
@@ -223,7 +223,7 @@
       // まっすぐの基準をとっている間は 玉は動かない（タイムも進まない）
       G.anim += dt;
       orient.finishCal();
-      const waiting = orient.ok ? !!orient.cal : G.anim < 0.5; // 傾きが来ない端末は 0.5 秒で始める
+      const waiting = orient.ok ? !!orient.cal : G.anim < 0.5; // かたむきが来ない端末は 0.5 秒で始める
       if (!waiting || G.anim > P.CAL_MS / 1000 + 0.8) { orient.cal = null; G.phase = 'play'; G.anim = 0; }
       return;
     }
@@ -238,7 +238,7 @@
     const onIce = G.ice && onGround && tileAt(G.x, G.y) === '~';
     const pits = G.traps.length ? G.pits.concat(G.traps.filter(trapOpen)) : G.pits;
     if (onGround) {
-      const grip = onIce ? P.ICE_GRIP : 1; // すべる床：傾きが 効きにくい
+      const grip = onIce ? P.ICE_GRIP : 1; // すべる床：かたむきが 効きにくい
       ax = G.tiltX * B.acc * grip; ay = G.tiltY * B.acc * grip;
       // 一方通行の床：矢印の向きに押される（鉄球は 押されにくい）
       const ar = ARROWS[tileAt(G.x, G.y)];
@@ -451,7 +451,7 @@
 
   // ---- 操作の説明（チュートリアル） ----
   // 面の tut（'move' / 'jump'）を初めて始めたとき、ゲームを止めて 図と言葉を出す。
-  // 読むだけでは閉じない：実際に ころがす（傾ける／なぞる／矢印キー）・ジャンプ（タップ／スペース）をすると「できた！」→ 始まる。
+  // 読むだけでは閉じない：実際に ころがす（かたむける／なぞる／矢印キー）・ジャンプ（タップ／スペース）をすると「できた！」→ 始まる。
   const ctlMode = () => (settings.ctl === 'tilt' && orient.ok ? 'tilt' : orient.hasTouch() ? 'drag' : 'pc');
   const FIG = {
     // 指がトンとタップ → 玉が穴をとびこえる
@@ -466,7 +466,7 @@
         <g class="tf-tap"><path d="M102 48 q8 6 16 0 v-34 q0-8-8-8 q-8 0-8 8 z" fill="#ffd9b8" stroke="#8a5a3a" stroke-width="2.5"/>
         <path d="M105 18 q5-4 10 0" fill="none" stroke="#8a5a3a" stroke-width="1.5"/></g>`}
     </svg>`,
-    // 本体を左右に傾ける → 玉がころがる
+    // 本体を左右に かたむける → 玉がころがる
     tilt: () => `<svg viewBox="0 0 220 130"><g class="tf-phone">
       <rect x="40" y="38" width="140" height="80" rx="12" fill="#d9a463" stroke="#8e5a2b" stroke-width="3"/>
       <rect x="52" y="48" width="116" height="60" rx="4" fill="#f7f0dd"/>
@@ -522,7 +522,7 @@
       if (G.air <= 0) { G.air = 0; G.z = 0; }
     }
     if (!T.done) {
-      if (T.kind === 'move' || T.kind === 'ball') { // しっかり（3割以上）傾けて 0.25 秒 → できた
+      if (T.kind === 'move' || T.kind === 'ball') { // しっかり（3割以上）かたむけて 0.25 秒 → できた
         T.hold = Math.hypot(G.tiltX, G.tiltY) > 0.3 ? T.hold + dt : 0;
         G.lookX = G.tiltX; G.lookY = G.tiltY;
         if (T.hold > 0.25) tutDone();
@@ -584,7 +584,7 @@
     ];
     $('clearInfo').innerHTML = lines.join('<br>');
     const last = G.si >= STAGES.length - 1;
-    $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは準備中' : 'つぎの面';
+    $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは じゅんびちゅう' : 'つぎの面';
     overlay('ovClear', true);
     // 新しい玉が 手に入った → 知らせ（クリア画面の上に）
     if (openBalls().length > before && unseenBall()) setTimeout(() => { if (!$('ovClear').hidden) showNewBall(unseenBall()); }, 900);
@@ -641,7 +641,7 @@
     newBallNext = null; overlay('ovNewBall', true); sfx('coin');
   }
 
-  // ---- 入力：傾け（DeviceOrientation） ----
+  // ---- 入力：かたむけ（DeviceOrientation） ----
   const orient = {
     ok: false, asked: false, granted: false, beta: null, gamma: null, timer: 0, listening: false,
     base: null,   // まっすぐの基準 {b, g}（beta と gamma）
@@ -660,13 +660,13 @@
     hasTouch() { return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window; },
     begin() {
       if (this.ok) return;
-      if (!this.hasTouch()) return; // PC：傾きは使わず ドラッグと矢印キー
+      if (!this.hasTouch()) return; // PC：かたむきは使わず ドラッグと矢印キー
       if (this.needsPermission() && !this.granted) {
         G.paused = true; overlay('ovPermit', true); return;
       }
       this.listen();
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => { if (!this.ok && settings.ctl === 'tilt' && !$('scrPlay').hidden) toast('傾きが使えないので なぞる操作で遊べます', 2200); }, 1200);
+      this.timer = setTimeout(() => { if (!this.ok && settings.ctl === 'tilt' && !$('scrPlay').hidden) toast('かたむきが使えないので なぞる操作で遊べます', 2200); }, 1200);
     },
     async request() {
       try {
@@ -677,7 +677,7 @@
       if (this.granted) {
         this.listen();
         if (!$('scrPlay').hidden && (G.phase === 'play' || G.phase === 'ready')) resetBall(true); // 持っている姿勢を基準に
-        else toast('傾けて あそぼう', 1000);
+        else toast('かたむけて あそぼう', 1000);
       }
       else { settings.ctl = 'drag'; storeSettings(); toast('なぞる操作に しました', 1500); }
     },
@@ -710,8 +710,8 @@
       return tiltCurve(o.x, o.y, P.MAX_DEG / settings.sens);
     },
   };
-  // 傾き（度）→ 玉への傾き（-1〜1）。遊び DEAD_DEG まで0、KNEE_DEG の幅で 2次曲線で立ち上がり、その先はまっすぐ。
-  // 値も 傾き方（微分）も つながっていて 段差がない。max 度で 1。
+  // かたむき（度）→ 玉へのかたむき（-1〜1）。遊び DEAD_DEG まで0、KNEE_DEG の幅で 2次曲線で立ち上がり、その先はまっすぐ。
+  // 値も かたむき方（微分）も つながっていて 段差がない。max 度で 1。
   function tiltCurve(dx, dy, max) {
     const d = Math.hypot(dx, dy), D = P.DEAD_DEG, W = P.KNEE_DEG;
     const g = (a) => (a <= D ? 0 : a < D + W ? (a - D) * (a - D) / (2 * W) : a - D - W / 2);
@@ -723,7 +723,7 @@
   const tiltActive = () => settings.ctl === 'tilt' && orient.ok;
   const useDrag = () => settings.ctl === 'drag' || !orient.ok;
 
-  // ---- 入力：さわる（なぞる・タップ）とキー（ブレーキはない：止まるのは 反対に傾けるだけ） ----
+  // ---- 入力：さわる（なぞる・タップ）とキー（ブレーキはない：止まるのは 反対に かたむけるだけ） ----
   const ptrs = new Map();
   let dragTilt = null; // {x,y}
   const playEl = $('scrPlay');

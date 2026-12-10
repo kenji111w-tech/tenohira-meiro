@@ -41,7 +41,7 @@
       <div class="hud-item"><span class="lbl">タイム</span><span id="hudTime">0.0</span></div>
       <div class="hud-item"><span class="lbl">点</span><span id="hudScore">0</span></div>
       <button id="btnLevel" class="level-btn" aria-label="ここを まっすぐにする" title="さわると 今の持ち方を まっすぐにする" hidden><canvas id="levelCv" width="80" height="80"></canvas></button>
-      <button id="btnRetry" class="btn small icon" aria-label="やり直し">↺</button>
+      <button id="btnRetry" class="btn small icon" aria-label="やりなおし">↺</button>
       <button id="btnPause" class="btn small icon" aria-label="止める">Ⅱ</button>
     </header>
     <div id="stageWrap"><canvas id="cv"></canvas>
@@ -62,8 +62,8 @@
   <div id="ovPermit" class="overlay" hidden>
     <div class="card">
       <p>本体を かたむけて あそびます</p>
-      <button id="btnPermit" class="btn big">傾けで遊ぶ</button>
-      <button id="btnUseDrag" class="btn">なぞる操作で遊ぶ</button>
+      <button id="btnPermit" class="btn big">かたむけて あそぶ</button>
+      <button id="btnUseDrag" class="btn">なぞる操作で あそぶ</button>
     </div>
   </div>
 
@@ -71,7 +71,7 @@
     <div class="card">
       <h2>ひとやすみ</h2>
       <button id="btnResume" class="btn big">つづける</button>
-      <button id="btnPauseRetry" class="btn">やり直し</button>
+      <button id="btnPauseRetry" class="btn">やりなおし</button>
       <button id="btnPauseLevel" class="btn" hidden>ここを まっすぐにする</button>
       <button id="btnPauseSettings" class="btn">せってい</button>
       <button id="btnPauseSelect" class="btn">面えらび</button>
@@ -122,7 +122,7 @@
       <div class="set-row">
         <span>操作</span>
         <div class="seg" role="radiogroup">
-          <button data-ctl="tilt" role="radio">傾ける</button>
+          <button data-ctl="tilt" role="radio">かたむける</button>
           <button data-ctl="drag" role="radio">なぞる</button>
         </div>
       </div>
@@ -153,7 +153,7 @@
         </div>
       </div>
       <button id="btnTutAgain" class="btn small">操作の説明を もう一度見る</button>
-      <p class="info">タップ＝ジャンプ／止まるときは 反対に傾ける<br>PC：ドラッグか矢印キー・スペース＝ジャンプ</p>
+      <p class="info">タップ＝ジャンプ／止まるときは 反対に かたむける<br>PC：ドラッグか矢印キー・スペース＝ジャンプ</p>
       <button id="btnSettingsClose" class="btn big">とじる</button>
     </div>
   </div>
