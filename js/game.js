@@ -1,4 +1,4 @@
-// 手のひら迷路 試作 0.1
+// 手のひら迷路 ver 1.0
 (function () {
   'use strict';
   const STAGES = window.MEIRO_STAGES;
@@ -351,7 +351,12 @@
     if (G.air > 0) {
       G.air -= dt;
       G.z = G.air > 0 ? Math.sin(Math.PI * (1 - G.air / P.JUMP_T)) * P.JUMP_H : 0;
-      if (G.air <= 0) { G.air = 0; G.z = 0; }
+      if (G.air <= 0) {
+        G.air = 0; G.z = 0;
+        // 動く床に 着地：玉の速さは 床に対しての速さに（床に 運ばれる分を 引く）
+        const pl = G.plats.find((q) => onPlat(q, G.x, G.y));
+        if (pl) { G.vx -= pl.vx; G.vy -= pl.vy; }
+      }
       return;
     }
     // 落とし穴（開いている開閉床も）・ゴール・点数の穴
@@ -538,6 +543,9 @@
       if (d < 0.2 && !spring) { dx = G.tiltX; dy = G.tiltY; d = Math.hypot(dx, dy); } // バネ床で 止まっていたら その場で とぶ
       if (d > 0.05 && (!spring || d >= 0.2)) { G.vx = dx / d * P.JUMP_MINV; G.vy = dy / d * P.JUMP_MINV; }
     }
+    // 動く床の上で とぶ：床の 速さを 引きつぐ（空中は 運ばれないので、引きつがないと うしろに 着地して 落ちる）
+    const pl = G.plats.find((q) => onPlat(q, G.x, G.y));
+    if (pl) { G.vx += pl.vx; G.vy += pl.vy; }
     G.air = P.JUMP_T; if (!spring) sfx('jump');
   }
 
