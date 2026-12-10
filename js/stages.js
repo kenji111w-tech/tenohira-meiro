@@ -529,7 +529,7 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 30, name: 'ゴールの城', target: 24, boss: true,   // この面だけ 戦いの曲
+    no: 30, name: 'ゴールの城', target: 24, boss: true,   // 戦いの曲（30・50・70・90・100面）
     hint: 'ジャンプ・矢印・スイッチ・橋・扉。ここまで来たら すごい！',
     map: [
       '#..G..#',
@@ -872,7 +872,7 @@ window.MEIRO_STAGES = [
   },
   {
     no: 49, name: '穴の めいろ', target: 27, area: 'factory',
-    hint: '仕かけなし。いちばん むずかしい 素の面',
+    hint: '仕かけなし。工場で いちばん むずかしい 素の面',
     map: [
       '#O.G.O#',
       '#..O..#',
