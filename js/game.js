@@ -650,7 +650,8 @@
   function finish() {
     G.phase = 'clear';
     if (G.stage.practice) { practiceDone(); return; }
-    const st = G.stage, t = G.time;
+    // タイムは 0.1秒に まるめて 使う（画面の「17.0 秒（目標 17 秒）」で ★2 が つかない ことが ないように）
+    const st = G.stage, t = Math.round(G.time * 10) / 10;
     const before = openBalls().length;
     const timeBonus = Math.max(0, Math.floor(st.target - t)) * 50;
     const total = 1000 + timeBonus + G.pts;
@@ -661,7 +662,7 @@
     // 最高タイムは 玉ごとに（bt：{ wood: 7.6, iron: … }）
     const bt = Object.assign({}, old.bt || {});
     const prevT = bt[G.ball.id], ballBest = prevT == null || t < prevT;
-    if (ballBest) bt[G.ball.id] = Math.round(t * 10) / 10;
+    if (ballBest) bt[G.ball.id] = t;
     save.stages[G.si + 1] = { best: Math.max(old.best, total), stars: old.stars | mask, bt };
     storeSave();
     $('csTime').textContent = timeBonus; $('csHoles').textContent = G.pts; $('csTotal').textContent = total;

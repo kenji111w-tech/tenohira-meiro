@@ -3,6 +3,7 @@
 確かめること:
   X1 こわれた・古い 保存データ（localStorage）でも 起動して 面を始められる（stages が null・配列・文字・数でない値・感度が文字 など）
   X2 30面クリアの すぐ後（知らせが出る 0.9秒の前）に「つぎの面」を押しても エラーにならない（知らせは 1回だけ）
+  X4 クリアの タイムは 0.1秒に まるめて ★2・はやさの点・玉ごとの記録に使う（「12.0 秒（目標 12 秒）」なら ★2）
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -111,6 +112,20 @@ async def main():
         nb = await pg.is_visible("#ovNewBall")
         await pg.click("#btnNbLater"); await pg.wait_for_timeout(200)
         ok("X2 30面クリアの すぐ後に つぎの面 → 知らせ → 玉えらび（エラーなし）", nb and await pg.is_visible("#ovBall") and not errs, errs[:2])
+        await ctx.close()
+
+        # X4 タイムの まるめ（1面 目標12秒）
+        ctx, pg, errs = await page(br, ONCE(NO_TUT))
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        await pg.click("#btnStart")
+        got = []
+        for t0 in (12.03, 12.07):
+            await pg.evaluate("__meiro.save.stages = {}")
+            await pg.evaluate(f"(()=>{{const M=__meiro,G=M.G; M.startStage(0,'wood'); G.phase='play'; G.time={t0}; G.x=G.goal.x; G.y=G.goal.y; for(let k=0;k<200&&G.phase!=='clear';k++) M.step(M.P.DT);}})()")
+            got.append(await pg.evaluate("({info: document.getElementById('clearInfo').textContent, star2: !document.querySelectorAll('#clearStars span')[1].classList.contains('off'), rec: __meiro.save.stages[1]})"))
+        ok("X4 12.0 秒なら ★2・12.1 秒なら なし（表示と ★が 合う）", "12.0 秒" in got[0]["info"] and got[0]["star2"] and got[0]["rec"]["bt"]["wood"] == 12.0
+           and "12.1 秒" in got[1]["info"] and not got[1]["star2"], got)
+        allerrs += errs
         await ctx.close()
 
         # X3 壁を すりぬけない
