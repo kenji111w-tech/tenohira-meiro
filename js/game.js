@@ -677,7 +677,8 @@
     $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは じゅんびちゅう' : 'つぎの面';
     overlay('ovClear', true);
     // 新しい玉が 手に入った → 知らせ（クリア画面の上に）
-    if (openBalls().length > before && unseenBall()) setTimeout(() => { if (!$('ovClear').hidden) showNewBall(unseenBall()); }, 900);
+    // （0.9秒の間に「つぎの面」などで 先に知らせを 出していたら 出さない）
+    if (openBalls().length > before && unseenBall()) setTimeout(() => { const nb = unseenBall(); if (nb && !$('ovClear').hidden && $('ovNewBall').hidden) showNewBall(nb); }, 900);
   }
 
   // ---- 玉えらび・新しい玉の知らせ・ためしてみる ----
