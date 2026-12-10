@@ -7,6 +7,7 @@
   X5 画面が 横に 回ったとき（自動回転）：傾きを 画面の向きに 合わせる（90°＝本体を 左へ 回した：本体の右が 下 → 画面の 上へ／270°＝下へ／180°＝反対）。縦は 今まで通り
   X6 落ちている途中に 画面を はなれても 止まる（もどると ひとやすみ）。止めている間は 落ちる動きも 進まない・つづけると 最初から
   X7 タイトルから 面えらびへ：いちばん先の 開いている面（80面まで クリア → 81面）が 見える（1面だけの ときは 上のまま）
+  X8 PC：クリア画面で ボタンに フォーカスが あるとき スペースで 押せる（スペースを ジャンプに とられない）
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -172,6 +173,17 @@ async def main():
             ok(f"X7 面えらび：{n + 1}面が 見える" + ("（上のまま）" if want_top else ""), r["vis"] and ((r["top"] == 0) == want_top), r)
             allerrs += errs
             await ctx.close()
+
+        # X8 クリア画面の ボタンを スペースで
+        ctx, pg, errs = await page(br, ONCE(NO_TUT))
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        await pg.click("#btnStart"); await pg.click("[data-stage='1']"); await pg.wait_for_timeout(200)
+        await pg.evaluate("(()=>{const G=__meiro.G; G.x=G.goal.x; G.y=G.goal.y;})()")
+        await pg.wait_for_selector("#ovClear:not([hidden])", timeout=3000)
+        await pg.focus("#btnClearSelect"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(200)
+        ok("X8 クリア画面で スペース → フォーカスの ボタン（面えらび）", await pg.is_visible("#scrSelect"))
+        allerrs += errs
+        await ctx.close()
 
         # X3 壁を すりぬけない
         ctx, pg, errs = await page(br, NO_TUT + ";" + BALLS_SEEN)

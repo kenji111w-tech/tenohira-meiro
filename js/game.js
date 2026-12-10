@@ -859,6 +859,7 @@
   let keyTilt = { x: 0, y: 0 };
   window.addEventListener('keydown', (e) => {
     if ($('scrPlay').hidden) return;
+    if (e.target && e.target.closest && e.target.closest('.overlay')) return; // ひとやすみ・クリアの ボタンは スペース／エンターで 押せる
     keys[e.key] = true;
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); }
     if (e.key.startsWith('Arrow')) e.preventDefault();
