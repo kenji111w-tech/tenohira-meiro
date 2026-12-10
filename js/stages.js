@@ -1004,10 +1004,10 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 56, name: '氷と 磁石', target: 16, area: 'ice',
+    no: 56, name: '氷と 磁石', target: 21, area: 'ice',
     hint: '工場の 磁石が 氷の上に。鉄球は 引かれるよ',
     map: [
-      '#..G..#',
+      '#G....#',
       '#.....#',
       '#~~~~~#',
       '#~~M~~#',
@@ -1163,7 +1163,7 @@ window.MEIRO_STAGES = [
       '#CbCcC#',
       '#CCCCC#',
       '#O.O.O#',
-      '#.....#',
+      '#.~~~.#',
       '#CCaCC#',
       '#.....#',
       '#..S..#',
@@ -1354,7 +1354,7 @@ window.MEIRO_STAGES = [
       '#######',
       '#.....#',
       '#.a.W.#',
-      '#O...O#',
+      '#O~~~O#',
       '#..S..#',
     ],
   },
@@ -1395,7 +1395,7 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 77, name: '開閉床と すべる床', target: 21, area: 'space',
+    no: 77, name: '開閉床と すべる床', target: 22, area: 'space',
     hint: '開閉床を わたって バネで すべる床へ。すぐ 止まれる 玉は？',
     map: [
       '#G.O..#',
@@ -1435,15 +1435,15 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 79, name: '開閉床と 風', target: 16, area: 'space',
+    no: 79, name: '開閉床と 風', target: 22, area: 'space',
     hint: '開閉床の あいだは 風の中。風上の 点数は 軽い玉には むずかしい',
     map: [
       '#..G..#',
       '#.....#',
       '###T###',
-      'B..b.O#',
+      'Bb...O#',
       '###t###',
-      'B.c..O#',
+      'Bc...O#',
       '###T###',
       '#.....#',
       '#a.S..#',
@@ -1502,7 +1502,7 @@ window.MEIRO_STAGES = [
     ],
   },
   {
-    no: 83, name: '銀河の 穴', target: 30, area: 'space',
+    no: 83, name: '銀河の 穴', target: 29, area: 'space',
     hint: '仕かけなし。穴が もっと 細かく',
     map: [
       '#O.GO.#',
