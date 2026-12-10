@@ -8,6 +8,7 @@
   X6 落ちている途中に 画面を はなれても 止まる（もどると ひとやすみ）。止めている間は 落ちる動きも 進まない・つづけると 最初から
   X7 タイトルから 面えらびへ：いちばん先の 開いている面（80面まで クリア → 81面）が 見える（1面だけの ときは 上のまま）
   X8 PC：クリア画面で ボタンに フォーカスが あるとき スペースで 押せる（スペースを ジャンプに とられない）
+  X9 全部の面・全部の玉で しばらく でたらめに 動かして 落ちる → もどったとき 仕かけ（くずれる床・扉・点数の穴・動く床・ワープ・バネ・タイム・点）が はじめと 同じ
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -182,6 +183,25 @@ async def main():
         await pg.wait_for_selector("#ovClear:not([hidden])", timeout=3000)
         await pg.focus("#btnClearSelect"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(200)
         ok("X8 クリア画面で スペース → フォーカスの ボタン（面えらび）", await pg.is_visible("#scrSelect"))
+        allerrs += errs
+        await ctx.close()
+
+        # X9 落ちて もどると 仕かけが はじめと 同じ
+        ctx, pg, errs = await page(br, NO_TUT + ";" + BALLS_SEEN)
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        diff = await pg.evaluate(r"""(()=>{const M=__meiro,G=M.G,P=M.P; [30,50,60].forEach((n)=>{M.save.stages[n]={best:1,stars:1};});
+          const snap=()=>JSON.stringify({x:G.x,y:G.y,vx:G.vx,vy:G.vy,air:G.air,t:G.time,pts:G.pts,door:G.doorsOpen,wl:G.warpLock,sl:G.springLock,
+            cr:G.crumbles.map(k=>[k.state,k.t]),h:G.holes.map(h=>h.taken),pl:G.plats.map(p=>[p.x,p.y])});
+          let seed=7; const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff; return seed/0x7fffffff;}; const bad=[];
+          MEIRO_STAGES.forEach((st,si)=>{ ['wood','iron','ice','rubber'].forEach((b)=>{ if(M.BALLS.find(x=>x.id===b).unlock>=st.no) return;
+            M.startStage(si,b); G.phase='play'; const s0=snap();
+            let tx=0,ty=0; for(let k=0;k<1200;k++){ if(k%60===0){const a=rnd()*7; tx=Math.cos(a); ty=Math.sin(a); if(rnd()<0.2) M.jump();} G.tiltX=tx; G.tiltY=ty; M.step(P.DT); if(G.phase==='fall'||G.phase==='goalin') break; }
+            if (G.phase==='play') { G.holes.forEach(h=>{h.taken=true;}); G.doorsOpen=true; G.crumbles.forEach(k=>{k.state=2;}); const h=G.pits[0]||G.goal; G.x=h.x; G.y=h.y; G.air=0; M.step(P.DT); }
+            if (G.phase==='goalin') return;
+            for(let k=0;k<200&&G.phase==='fall';k++) M.step(P.DT);
+            const s1=snap(); if(s1!==s0) bad.push([st.no,b,s0,s1]); }); });
+          return bad;})()""")
+        ok("X9 落ちて もどると 仕かけが はじめと 同じ（全部の面・玉）", not diff, diff[:2])
         allerrs += errs
         await ctx.close()
 
