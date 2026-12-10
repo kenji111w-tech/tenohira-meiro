@@ -107,6 +107,10 @@
       box: mix(L.box, '#a9cfe2', 0.5), boxGrain: mix(L.boxGrain, '#7fa9c0', 0.5), boxEdge: mix(L.boxEdge, '#4f7890', 0.5),
       paper: mix(L.paper, '#eef7fc', 0.35),
     }),
+    space: (L) => Object.assign({}, L, { // 宇宙（71〜90面）：わくに 夜空の 紺・床に うすい 星の むらさきを まぜる
+      box: mix(L.box, '#3b4170', 0.7), boxGrain: mix(L.boxGrain, '#262a4d', 0.7), boxEdge: mix(L.boxEdge, '#191c36', 0.7),
+      paper: mix(L.paper, '#dcdcf2', 0.3),
+    }),
   };
   function drawBoard(ctx, stage, lay, L) {
     if (stage.area && AREA[stage.area]) L = AREA[stage.area](L);
@@ -563,6 +567,50 @@
     ctx.beginPath(); ctx.moveTo(ts * 0.18, 0); ctx.lineTo(-ts * 0.1, -ts * 0.15); ctx.lineTo(-ts * 0.1, ts * 0.15); ctx.closePath(); ctx.fill(); ctx.restore();
     ctx.restore();
   }
+  // 風（送風機 B）：風の範囲に うすい 水色の帯＋流れる線（向きと 長さが わかる）・送風機は 丸い あみの箱＋回る羽
+  function drawWind(ctx, ox, oy, ts, bw, t) {
+    const [dx, dy] = bw.d, n = bw.n;
+    ctx.save();
+    if (n > 0) {
+      // 範囲：送風機の となりから n マス
+      const x0 = ox + (dx < 0 ? bw.c - n : dx > 0 ? bw.c + 1 : bw.c) * ts, y0 = oy + (dy < 0 ? bw.r - n : dy > 0 ? bw.r + 1 : bw.r) * ts;
+      const w = (dx ? n : 1) * ts, h = (dy ? n : 1) * ts;
+      const g = ctx.createLinearGradient(x0 + (dx < 0 ? w : 0), y0 + (dy < 0 ? h : 0), x0 + (dx > 0 ? w : 0), y0 + (dy > 0 ? h : 0));
+      g.addColorStop(0, 'rgba(120,200,255,.30)'); g.addColorStop(1, 'rgba(120,200,255,.06)');
+      ctx.fillStyle = g; ctx.fillRect(x0, y0, w, h);
+      // 流れる線（3本。風の向きへ 流れる）
+      ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, ts * 0.06);
+      const L = n * ts, seg = ts * 0.45;
+      for (let k = 0; k < 3; k++) {
+        const lane = (k + 0.5) / 3 * ts;
+        for (let j = 0; j < n + 1; j++) {
+          const s = ((t * 2.2 * ts + j * ts + k * ts * 0.37) % (L + ts)) - ts * 0.5;
+          const a = Math.max(0, s), b = Math.min(L, s + seg);
+          if (b <= a) continue;
+          const px = (u) => dx ? (dx > 0 ? x0 + u : x0 + w - u) : x0 + lane, py = (u) => dy ? (dy > 0 ? y0 + u : y0 + h - u) : y0 + lane;
+          ctx.globalAlpha = 0.35 + 0.5 * (1 - s / L);
+          ctx.beginPath(); ctx.moveTo(px(a), py(a)); ctx.lineTo(px(b), py(b)); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    // 送風機の箱
+    const x = ox + bw.c * ts, y = oy + bw.r * ts, cx = x + ts / 2, cy = y + ts / 2;
+    ctx.save();
+    const bg = ctx.createLinearGradient(x, y, x + ts, y + ts); bg.addColorStop(0, '#d7e2ea'); bg.addColorStop(1, '#6f8594');
+    ctx.fillStyle = bg; ctx.fillRect(x, y, ts, ts);
+    ctx.strokeStyle = '#2f3d48'; ctx.lineWidth = Math.max(1, ts * 0.05); ctx.strokeRect(x + 1, y + 1, ts - 2, ts - 2);
+    ctx.fillStyle = '#243039'; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.36, 0, 7); ctx.fill();
+    ctx.fillStyle = '#bfe6ff';
+    for (let k = 0; k < 3; k++) { const a = t * 9 + k * Math.PI * 2 / 3; ctx.beginPath(); ctx.ellipse(cx + Math.cos(a) * ts * 0.16, cy + Math.sin(a) * ts * 0.16, ts * 0.15, ts * 0.07, a, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#e9f0f5'; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.06, 0, 7); ctx.fill();
+    // 吹き出し口（風の向きの辺に 水色の帯）
+    ctx.fillStyle = '#5fc3f5'; const e = ts * 0.12, [dx2, dy2] = bw.d;
+    if (dx2 > 0) ctx.fillRect(x + ts - e, y, e, ts); else if (dx2 < 0) ctx.fillRect(x, y, e, ts); else if (dy2 > 0) ctx.fillRect(x, y + ts - e, ts, e); else ctx.fillRect(x, y, ts, e);
+    ctx.restore();
+  }
   // ワープ：紫のうず（ペアは 同じ文字の色）
   const WARP_COL = { W: '#8e44ec', X: '#e0408a', Y: '#1aa6a6', Z: '#e08a1a' };
   function drawWarp(ctx, cx, cy, ts, t, id) {
@@ -637,5 +685,5 @@
 
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWarp, drawTrap, drawCrumble, drawPlat, mix };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWind, drawWarp, drawTrap, drawCrumble, drawPlat, mix };
 })();

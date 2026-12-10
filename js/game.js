@@ -42,6 +42,8 @@
     PLAT_V: 1.6, PLAT_WAIT: 1.0, // 動く床（L＝床・= ＝床の通る道〔下は穴〕）：速さ（マス/秒）・はしで 止まる秒
     CRUMBLE_T: 0.4,       // くずれる床（C）：玉が 通りぬけて（中心が マスから出て）この秒のあと 穴になる
     DARK_SHOW: 2.0, DARK_FADE: 0.5, DARK_R: 3.0, // 暗やみ（面の dark: true）：最初の2秒は 全体を見せる・0.5秒で 暗くなる・見える半径（マス）
+    // ---- 風（12/10 夜。71面から） ----
+    WIND_ACC: 8, WIND_LEN: 4, // 送風機（B）：となりの床の向きへ 4マス先まで（壁で止まる）風。押す強さ×玉の wind（木8＝いちばん傾けた7より強い）
   };
   const BUMPERS = { // 三角バンパー：三角の頂点（マスの中の位置）と ななめの面の外向き
     '1': { v: [[0, 0], [1, 0], [0, 1]], n: [1, 1] },   // ◤
@@ -153,7 +155,7 @@
     G.si = practice ? -1 : i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
     G.pits = []; G.holes = []; G.goal = null; G.arrows = []; G.switches = []; G.doors = [];
     G.magnets = []; G.fans = []; G.pistons = []; G.bumpers = []; G.warps = []; G.traps = []; G.ice = false;
-    G.springs = []; G.plats = []; G.crumbles = []; G.voids = new Set(); G.rev = false;
+    G.springs = []; G.plats = []; G.crumbles = []; G.voids = new Set(); G.rev = false; G.blowers = []; G.wind = new Map();
     st.map.forEach((row, r) => [...row].forEach((ch, c) => {
       const p = { x: c + 0.5, y: r + 0.5 };
       if (ch === 'S') G.start = p;
@@ -165,6 +167,7 @@
       if (ch === 'M' || ch === 'N') G.magnets.push(Object.assign(p, { pull: ch === 'M' }));
       if (ch === 'F' || ch === '+') G.fans.push(Object.assign(p, { arms: ch === 'F' ? 2 : 4 }));
       if (ch === 'P') G.pistons.push({ c, r });
+      if (ch === 'B') G.blowers.push({ c, r });
       if (BUMPERS[ch]) G.bumpers.push({ c, r, b: BUMPERS[ch] });
       if ('WXYZ'.includes(ch)) G.warps.push(Object.assign(p, { id: ch }));
       if (ch === 'T' || ch === 't') G.traps.push(Object.assign(p, { off: ch === 't' ? P.TRAP_T / 2 : 0 }));
@@ -187,14 +190,21 @@
       Object.assign(pl, { dx, dy, n, x: pl.c + 0.5, y: pl.r + 0.5, vx: 0, vy: 0 });
     });
     G.pistons.forEach((pp) => {
-      const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const ch = (st.map[pp.r + dy] || '')[pp.c + dx]; return ch && ch !== '#' && ch !== 'P'; });
+      const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const ch = (st.map[pp.r + dy] || '')[pp.c + dx]; return ch && ch !== '#' && ch !== 'P' && ch !== 'B'; });
       pp.d = d || [0, 1];
+    });
+    // 送風機：となりの床（下・上・右・左の順）の向きへ 風。WIND_LEN マス先まで・壁（# P B D）で止まる（穴の上も 吹く）
+    G.blowers.forEach((bw) => {
+      const at = (c, r) => (st.map[r] || '')[c];
+      const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const ch = at(bw.c + dx, bw.r + dy); return ch && !'#PBD'.includes(ch); }) || [0, 1];
+      let n = 0; while (n < P.WIND_LEN) { const ch = at(bw.c + d[0] * (n + 1), bw.r + d[1] * (n + 1)); if (!ch || '#PBD'.includes(ch)) break; n++; G.wind.set((bw.c + d[0] * n) + ',' + (bw.r + d[1] * n), d); }
+      Object.assign(bw, { d, n });
     });
   }
   const isWall = (c, r) => {
     if (r < 0 || c < 0 || r >= G.rows || c >= G.cols) return true;
     const ch = G.stage.map[r][c];
-    return ch === '#' || ch === 'P' || (ch === 'D' && !G.doorsOpen);
+    return ch === '#' || ch === 'P' || ch === 'B' || (ch === 'D' && !G.doorsOpen);
   };
   // 動く床の 位置（t 秒）：はしで PLAT_WAIT 止まる → n マス 進む → 止まる → もどる。dock：0＝はじめのはし・1＝先のはし・-1＝動いている
   function platAt(pl, t) {
@@ -299,6 +309,8 @@
       const k = P.MAG_ACC * (1 - d / P.MAG_RANGE) * (m.pull ? 1 : -1);
       ax += dx / d * k; ay += dy / d * k;
     }
+    // 風（送風機 B）：風の中は 地面でも 空中でも 押される（軽い玉ほど 強く。鉄球は ほとんど 動かない）
+    if (G.wind.size) { const wd = G.wind.get(Math.floor(G.x) + ',' + Math.floor(G.y)); if (wd) { const k = P.WIND_ACC * (B.wind == null ? 1 : B.wind); ax += wd[0] * k; ay += wd[1] * k; } }
     G.vx += ax * dt; G.vy += ay * dt;
     const damp = onGround ? (onIce ? Math.min(B.damp, P.ICE_DAMP) : B.damp) : 0;
     const f = Math.exp(-damp * dt); G.vx *= f; G.vy *= f;
@@ -877,6 +889,7 @@
     G.warps.forEach((w) => LOOK.drawWarp(ctx, ox + w.x * ts, oy + w.y * ts, ts, ts1, w.id));
     G.magnets.forEach((m) => LOOK.drawMagnet(ctx, ox + m.x * ts, oy + m.y * ts, ts, m.pull, G.ball.magnet, ts1));
     if (G.pistons.length) { const [ext] = pistonExt(G.time); G.pistons.forEach((pp) => LOOK.drawPiston(ctx, ox + pp.c * ts, oy + pp.r * ts, ts, pp.d, ext, L)); }
+    G.blowers.forEach((bw) => LOOK.drawWind(ctx, ox, oy, ts, bw, ts1));
     G.fans.forEach((f) => LOOK.drawFan(ctx, ox + f.x * ts, oy + f.y * ts, ts, fanAngle(f), f.arms, P.FAN_L, L));
     G.crumbles.forEach((k) => LOOK.drawCrumble(ctx, ox + k.c * ts, oy + k.r * ts, ts, k.state, k.t / P.CRUMBLE_T, ts1, L));
     G.plats.forEach((pl) => { const q = platAt(pl, G.time); LOOK.drawPlat(ctx, ox + (q.x - 0.5) * ts, oy + (q.y - 0.5) * ts, ts, L); });

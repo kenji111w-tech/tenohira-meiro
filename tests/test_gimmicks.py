@@ -15,6 +15,7 @@
   G12 くずれる床（C）：通りぬけて 0.4秒で 穴（戻れない）。のっている間は くずれない・ジャンプで こえると くずれない・やり直すと もとにもどる
   G13 重力が変わる床（R）：上では かたむきの向きが 反対（左右・上下とも）。おりると もとにもどる
   G14 暗やみ（dark: true）：最初の2秒は 全体が見える → 0.5秒で 暗くなる（玉のまわり 3マスだけ）。やり直すと また2秒見える
+  G15 風（送風機 B）：となりの床の向きへ 4マス（壁で止まる）。押される強さは 玉の wind（木1・ゴム0.7・氷0.5・鉄0.1）。空中も押される
   全体 ページのエラー 0
 写真（MEIRO_SHOTS）：lab-magnet.png lab-fan.png lab-piston.png lab-ice.png lab-bumper.png lab-warp.png lab-trap.png
 """
@@ -189,6 +190,22 @@ async def main():
           use('magnet','wood'); G.time=5; out.normal=M.darkness(); return out;})()""")
         ok("G14 暗やみ：最初の2秒は 全体（0）→ 0.5秒で 暗く（1）・やり直すと また見える・ふつうの面は 暗くならない", g14["d"] == [0, 0, 0.5, 1, 1] and g14["retry"] == 0 and g14["normal"] == 0, g14)
 
+        # G15 風（送風機 B）：(0,3) から 右へ 4マス・(0,5) から 右へ 3マス（(4,5) の壁で止まる）
+        g15 = await pg.evaluate("""(()=>{const {G,P,use,put,run}=T;const out={};
+          use('wind','wood'); out.info=G.blowers.map(b=>[b.d[0],b.d[1],b.n]); out.cells=[...G.wind.keys()].sort();
+          out.push={}; out.against={};
+          for (const b of ['wood','rubber','ice','iron']) {
+            use('wind',b); put(1.5,3.5); run(0.5,0,0); out.push[b]=+(G.x-1.5).toFixed(2);
+            use('wind',b); put(2.5,3.5); run(1.0,-1,0); out.against[b]=+(G.x-2.5).toFixed(2);   // 風に 逆らって 左へ いちばん傾ける
+          }
+          use('wind','wood'); put(5.5,3.5); run(0.5,0,0); out.outside=+(G.x-5.5).toFixed(2);   // 4マスより先は 風なし
+          use('wind','wood'); put(1.5,3.5,0,0); G.air=P.JUMP_T; run(0.3,0,0); out.air=+(G.x-1.5).toFixed(2);   // 空中も 押される
+          return out;})()""")
+        p15 = g15["push"]; a15 = g15["against"]
+        ok("G15 風：となりの床の向きへ 4マス（壁で止まる）・押される強さ 木＞ゴム＞氷＞鉄（鉄は ほとんど動かない）・木は 逆らえない／ゴム・氷・鉄は 逆らえる・範囲の外は 風なし・空中も 押される",
+           g15["info"] == [[1, 0, 4], [1, 0, 3]] and len(g15["cells"]) == 7 and p15["wood"] > p15["rubber"] > p15["ice"] > p15["iron"] and p15["iron"] < 0.15
+           and a15["wood"] > 0 and a15["rubber"] < 0 and a15["ice"] < 0 and a15["iron"] < 0 and abs(g15["outside"]) < 0.01 and g15["air"] > 0.1, g15)
+
         # ---------- 写真 ----------
         shots = [
             ("magnet", "iron", "put(3.2,6.6);G.time=0", "lab-magnet.png"),
@@ -204,6 +221,7 @@ async def main():
             ("rev", "wood", "put(3.5,4.5)", "lab-rev.png"),
             ("dark", "wood", "put(5.5,11.5);G.time=4", "lab-dark.png"),
             ("dark", "wood", "put(5.5,11.5);G.time=0.5", "lab-dark-start.png"),
+            ("wind", "wood", "put(3.5,7.5);G.time=0.4", "lab-wind.png"),
         ]
         for key, ball, setup, name in shots:
             await pg.evaluate(f"(()=>{{const {{G,P,M,use,put}}=T;use('{key}','{ball}');{setup};G.paused=true;document.getElementById('toast').hidden=true}})()")
