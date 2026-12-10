@@ -5,6 +5,7 @@
   X2 30面クリアの すぐ後（知らせが出る 0.9秒の前）に「つぎの面」を押しても エラーにならない（知らせは 1回だけ）
   X4 クリアの タイムは 0.1秒に まるめて ★2・はやさの点・玉ごとの記録に使う（「12.0 秒（目標 12 秒）」なら ★2）
   X5 画面が 横に 回ったとき（自動回転）：傾きを 画面の向きに 合わせる（90°＝本体を 左へ 回した：本体の右が 下 → 画面の 上へ／270°＝下へ／180°＝反対）。縦は 今まで通り
+  X6 落ちている途中に 画面を はなれても 止まる（もどると ひとやすみ）。止めている間は 落ちる動きも 進まない・つづけると 最初から
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -141,6 +142,23 @@ async def main():
         exp = {"0": {"right": [10, 0], "front": [0, 10]}, "90": {"right": [0, -10], "front": [10, 0]},
                "180": {"right": [-10, 0], "front": [0, -10]}, "270": {"right": [0, 10], "front": [-10, 0]}}
         ok("X5 画面の 回りに 合わせた 傾き（0・90・180・270°）", rot == exp, rot)
+        allerrs += errs
+        await ctx.close()
+
+        # X6 落ちている途中に 画面を はなれる
+        ctx, pg, errs = await page(br, ONCE(NO_TUT))
+        await pg.goto(URL); await pg.evaluate("__meiro.settings.ctl='drag'")
+        await pg.click("#btnStart"); await pg.click("[data-stage='1']"); await pg.wait_for_timeout(200)
+        await pg.evaluate("(()=>{const G=__meiro.G; const h=G.pits[0]; G.x=h.x; G.y=h.y; G.vx=G.vy=0;})()")
+        await pg.wait_for_timeout(150)
+        ph0 = await pg.evaluate("__meiro.G.phase")
+        await pg.evaluate("Object.defineProperty(document,'hidden',{get:()=>true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))")
+        await pg.wait_for_timeout(1200)
+        mid = await pg.evaluate("({ph: __meiro.G.phase, paused: __meiro.G.paused, ov: !document.getElementById('ovPause').hidden})")
+        await pg.evaluate("Object.defineProperty(document,'hidden',{get:()=>false,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))")
+        await pg.click("#btnResume"); await pg.wait_for_timeout(1200)
+        end = await pg.evaluate("({ph: __meiro.G.phase, y: __meiro.G.y, sy: __meiro.G.start.y})")
+        ok("X6 落ちている途中に 画面を はなれると 止まる → つづけると 最初から", ph0 == "fall" and mid == {"ph": "fall", "paused": True, "ov": True} and end["ph"] == "play" and abs(end["y"] - end["sy"]) < 0.5, (ph0, mid, end))
         allerrs += errs
         await ctx.close()
 

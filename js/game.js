@@ -274,6 +274,7 @@
   // ---- 物理（1刻み） ----
   function step(dt) {
     if (G.phase === 'fall' || G.phase === 'goalin') {
+      if (G.paused) return;
       G.anim += dt;
       const tgt = G.phase === 'fall' ? G.fallAt : G.goal;
       G.x += (tgt.x - G.x) * Math.min(1, dt * 12); G.y += (tgt.y - G.y) * Math.min(1, dt * 12);
@@ -1060,7 +1061,10 @@
     list.appendChild(n);
   }
   function togglePause(on) {
-    if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut') return;
+    // 落ちている途中（fall）も 止められる（画面を はなれた時に 止まらず、もどると 動いていた）
+    if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut' && G.phase !== 'fall') return;
+    // まっすぐの基準を とっている途中で 止めた → つづけるときに とりなおす（止めている間の 持ち方を 使わない）
+    if (!on && G.paused && G.phase === 'ready' && orient.ok) { orient.calibrate(P.CAL_MS); G.anim = 0; toast('そのまま持っていてね', P.CAL_MS + 200); }
     G.paused = on; overlay('ovPause', on);
   }
   let settingsBack = null;
