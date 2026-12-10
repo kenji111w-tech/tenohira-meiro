@@ -9,7 +9,12 @@
   G6 三角バンパー（1〜4）：ななめの面で 強く はね返す（木は 5 以上）。ほかの辺は 木の壁と同じ
   G7 ワープ（W X Y Z）：入ると ペアの穴から 同じ速さで出る。すぐには もどらない
   G8 開閉床（T・t）：3秒ごと 最後の1秒 穴（T は 2.0秒から・t は 0.5秒から）。閉じている時は 床
-  G9 今の30面の地図には 新しい仕かけの文字が 入っていない（面は 変えない）
+  G9 1〜30面の地図には 仕かけの文字が 入っていない（面は 変えない）
+  G10 バネ床（J）：のると 自動で ジャンプ（ジャンプと同じ 0.5秒・最低3マス/秒）。穴を とびこえられる・止まって のると その場で とぶ
+  G11 動く床（L・=）：はしで 1秒止まる → 1.6マス/秒で 往復。のっている玉を 運ぶ（下が穴でも 落ちない）・のっていないと 道（=）で 落ちる
+  G12 くずれる床（C）：通りぬけて 0.4秒で 穴（戻れない）。のっている間は くずれない・ジャンプで こえると くずれない・やり直すと もとにもどる
+  G13 重力が変わる床（R）：上では かたむきの向きが 反対（左右・上下とも）。おりると もとにもどる
+  G14 暗やみ（dark: true）：最初の2秒は 全体が見える → 0.5秒で 暗くなる（玉のまわり 3マスだけ）。やり直すと また2秒見える
   全体 ページのエラー 0
 写真（MEIRO_SHOTS）：lab-magnet.png lab-fan.png lab-piston.png lab-ice.png lab-bumper.png lab-warp.png lab-trap.png
 """
@@ -26,7 +31,7 @@ LAB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_stages.js")
 HELP = r"""
 window.T = (() => {
   const M = __meiro, G = M.G, P = M.P;
-  [10, 20, 30].forEach((n) => { M.save.stages[n] = M.save.stages[n] || { best: 1, stars: 1 }; });
+  [30, 50, 60].forEach((n) => { M.save.stages[n] = M.save.stages[n] || { best: 1, stars: 1 }; });
   const use = (key, ball) => { MEIRO_STAGES.push(MEIRO_LAB[key]); M.startStage(MEIRO_STAGES.length - 1, ball); MEIRO_STAGES.pop(); G.phase = 'play'; G.paused = false; };
   const put = (x, y, vx, vy) => { G.x = x; G.y = y; G.vx = vx || 0; G.vy = vy || 0; };
   const run = (sec, tx, ty, each) => { let t = 0; while (t < sec) { G.tiltX = tx || 0; G.tiltY = ty || 0; M.step(P.DT); t += P.DT; if (each && each(t) === true) break; } return t; };
@@ -124,9 +129,60 @@ async def main():
           return out;})()""")
         ok("G8 開閉床：T は 2.0秒で開く・t は 0.5秒で開く（1秒ずつ 交互）・閉じている時は とおれる", 2.0 <= g8["T"] <= 2.02 and 0.5 <= g8["t"] <= 0.52 and g8["rollOver"], g8)
 
-        # G9 今の30面は かわっていない（新しい文字なし）
-        g9 = await pg.evaluate("MEIRO_STAGES.length + ':' + MEIRO_STAGES.flatMap(s=>s.map.join('').split('')).filter(c=>'MNF+P~1234WXYZTt'.includes(c)).length")
-        ok("G9 30面のまま・地図に 新しい仕かけは 入っていない", g9 == "30:0", g9)
+        # G9 1〜30面は かわっていない（仕かけの文字なし）
+        g9 = await pg.evaluate("MEIRO_STAGES.slice(0,30).flatMap(s=>s.map.join('').split('')).filter(c=>'MNF+P~1234WXYZTtJL=CR'.includes(c)).length")
+        ok("G9 1〜30面の地図に 仕かけは 入っていない", g9 == 0, g9)
+
+        # G10 バネ床 J は (3,3)、穴 O は (3,2)
+        g10 = await pg.evaluate("""(()=>{const {G,P,use,put,run}=T;const out={};
+          use('spring','wood'); put(3.5,5.5); let at=-1, air=0; run(2.5,0,-0.6,(t)=>{ if(G.air>0){ if(at<0) at=G.y; air+=P.DT; } if(G.phase!=='play') return true; });
+          out.run={jumpAtY:+at.toFixed(2), air:+air.toFixed(2), phase:G.phase, falls:G.falls};
+          use('spring','wood'); put(3.5,3.5); run(0.05,0,0); out.still={air:+G.air.toFixed(2), v:+Math.hypot(G.vx,G.vy).toFixed(2)};
+          use('spring','wood'); put(3.5,4.2,0,-0.5); let ja=0; run(1.5,0,0,()=>{ if(G.air>0){ ja=Math.hypot(G.vx,G.vy); return true; } }); out.slow=+ja.toFixed(2);
+          return out;})()""")
+        ok("G10 バネ床：のると 自動で ジャンプ（0.5秒）・穴を こえて ゴール・止まって のると その場で・ゆっくりでも 3マス/秒", g10["run"]["air"] >= 0.45 and g10["run"]["phase"] in ("goalin", "clear") and g10["run"]["falls"] == 0 and 3.5 < g10["run"]["jumpAtY"] < 4.0 and g10["still"]["air"] > 0.4 and g10["still"]["v"] == 0 and abs(g10["slow"] - 3.0) < 0.05, g10)
+
+        # G11 動く床 L は (3,5)、道 = は (3,2)〜(3,4)。上へ 3マス
+        g11 = await pg.evaluate("""(()=>{const {G,P,M,use,put,run}=T;const out={};
+          use('plat','wood'); const pl=G.plats[0]; out.info=[pl.n, pl.dx, pl.dy];
+          out.pos=[0,0.5,1.0,1.5,2.875,3.0,3.875,5.0,6.25].map(t=>{const q=M.platAt(pl,t);return [+q.x.toFixed(2),+q.y.toFixed(2),q.dock];});
+          // のって 運ばれる（傾けない）
+          use('plat','wood'); put(3.5,5.5); let f=false, ymin=9; run(3.5,0,0,()=>{ if(G.phase==='fall') f=true; ymin=Math.min(ymin,G.y); });
+          out.ride={fell:f, ymin:+ymin.toFixed(2), y:+G.y.toFixed(2)};
+          // 床が いない時に 道へ 出ると 落ちる
+          use('plat','wood'); G.time=1.2; put(3.5,1.6,0,2); let f2=false; run(1,0,0.5,()=>{ if(G.phase==='fall'){ f2=true; return true; } }); out.offFall=f2;
+          return out;})()""")
+        ok("G11 動く床：はしで1秒止まる→1.6マス/秒で往復・のると運ばれる（下が穴でも落ちない）・いない時に道へ出ると落ちる", g11["info"] == [3, 0, -1] and g11["pos"][0] == [3.5, 5.5, 0] and g11["pos"][3] == [3.5, 4.7, -1] and g11["pos"][4] == [3.5, 2.5, 1] and g11["pos"][5] == [3.5, 2.5, 1] and g11["pos"][8] == [3.5, 5.5, 0] and not g11["ride"]["fell"] and g11["ride"]["ymin"] < 2.6 and g11["offFall"], g11)
+
+        # G12 くずれる床 C は (3,1)〜(3,3)
+        g12 = await pg.evaluate("""(()=>{const {G,P,M,use,put,run}=T;const out={};
+          use('crumble','wood'); put(3.5,4.5); run(1.5,0,-0.6,()=>G.y<3.0); out.on=G.crumbles.map(k=>k.state);
+          run(0.45,0,0); const st=G.crumbles.map(k=>k.state);
+          // 下へ もどろうとすると 穴
+          let f=false; run(2,0,1,()=>{ if(G.phase==='fall'){ f=true; return true; } }); out.back=f; out.mid=st;
+          // やりなおすと もとにもどる
+          M.resetBall(false); out.reset=G.crumbles.map(k=>k.state);
+          // のって 止まっていれば くずれない
+          use('crumble','wood'); put(3.5,3.5); run(2,0,0); out.stay=G.crumbles.map(k=>k.state);
+          // ジャンプで こえると くずれない
+          use('crumble','wood'); put(3.5,4.6,0,-4); G.air=P.JUMP_T; run(0.45,0,0); run(0.6,0,0); out.jump=G.crumbles[2].state;
+          return out;})()""")
+        ok("G12 くずれる床：通りぬけて0.4秒で穴（戻ると落ちる）・のっている間は くずれない・ジャンプで こえると そのまま・やり直すと もどる", g12["back"] and 2 in g12["mid"] and g12["reset"] == [0, 0, 0] and g12["stay"][2] == 1 and g12["stay"][1] == 0 and g12["jump"] == 0, g12)
+
+        # G13 重力が変わる床 R（2〜3行目）
+        g13 = await pg.evaluate("""(()=>{const {G,P,use,put,run}=T;const out={};
+          use('rev','wood'); put(3.5,2.5); run(0.3,1,0); out.rx=+(G.x-3.5).toFixed(2);
+          use('rev','wood'); put(3.5,3.5); run(0.2,0,1); out.ry=+(G.y-3.5).toFixed(2);
+          use('rev','wood'); put(3.5,4.5); run(0.3,1,0); out.nx=+(G.x-3.5).toFixed(2);
+          return out;})()""")
+        ok("G13 重力が変わる床：右へ かたむけると 左へ・下へ かたむけると 上へ／おりると もとどおり", g13["rx"] < -0.1 and g13["ry"] < -0.05 and g13["nx"] > 0.1, g13)
+
+        # G14 暗やみ
+        g14 = await pg.evaluate("""(()=>{const {G,P,M,use,put,run}=T;const out={};
+          use('dark','wood'); out.d=[0,1.9,2.25,2.6,5].map(t=>{G.time=t;return +M.darkness().toFixed(2);});
+          G.time=5; M.resetBall(false); out.retry=+M.darkness().toFixed(2);
+          use('magnet','wood'); G.time=5; out.normal=M.darkness(); return out;})()""")
+        ok("G14 暗やみ：最初の2秒は 全体（0）→ 0.5秒で 暗く（1）・やり直すと また見える・ふつうの面は 暗くならない", g14["d"] == [0, 0, 0.5, 1, 1] and g14["retry"] == 0 and g14["normal"] == 0, g14)
 
         # ---------- 写真 ----------
         shots = [
@@ -137,9 +193,15 @@ async def main():
             ("bumper", "rubber", "put(3.5,6.5)", "lab-bumper.png"),
             ("warp", "wood", "put(3.5,7.5)", "lab-warp.png"),
             ("trap", "wood", "put(3.5,6.5);G.time=0.62", "lab-trap.png"),
+            ("spring", "wood", "put(3.5,5.5)", "lab-spring.png"),
+            ("plat", "wood", "put(3.5,5.5);G.time=2.0;M.step(P.DT)", "lab-plat.png"),
+            ("crumble", "wood", "put(3.5,1.5);G.crumbles[2].state=2;G.crumbles[1].state=1;G.crumbles[1].t=0.2", "lab-crumble.png"),
+            ("rev", "wood", "put(3.5,4.5)", "lab-rev.png"),
+            ("dark", "wood", "put(5.5,11.5);G.time=4", "lab-dark.png"),
+            ("dark", "wood", "put(5.5,11.5);G.time=0.5", "lab-dark-start.png"),
         ]
         for key, ball, setup, name in shots:
-            await pg.evaluate(f"(()=>{{const {{G,use,put}}=T;use('{key}','{ball}');{setup};G.paused=true;document.getElementById('toast').hidden=true}})()")
+            await pg.evaluate(f"(()=>{{const {{G,P,M,use,put}}=T;use('{key}','{ball}');{setup};G.paused=true;document.getElementById('toast').hidden=true}})()")
             await pg.wait_for_timeout(350)
             await pg.screenshot(path=f"{SHOTS}/{name}")
         ok("ページのエラー 0", not errs, errs[:5])

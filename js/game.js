@@ -37,6 +37,11 @@
     BUMP_E: 1.0, BUMP_KICK: 5,  // 三角バンパー（1 2 3 4）：ななめの面で 当たった速さ×1.0 か 5 の大きいほうで はじく
     WARP_R: 0.3, WARP_OUT: 0.55, // ワープ（W X Y Z が2つずつ）：中心から0.3で ペアへ。出た穴から0.55はなれるまで もう一度は入らない
     TRAP_T: 3.0, TRAP_OPEN: 1.0, TRAP_WARN: 0.5, // 開閉床（T／t は半分ずれ）：3秒ごと 最後の1秒 穴が開く（その前0.5秒 点滅）
+    // ---- 新しい仕かけ（12/10。31面から） ----
+    SPRING_R: 0.3,        // バネ床（J）：中心から この内に入ると 自動で ジャンプ（ジャンプと同じ 0.5秒・最低 3マス/秒）
+    PLAT_V: 1.6, PLAT_WAIT: 1.0, // 動く床（L＝床・= ＝床の通る道〔下は穴〕）：速さ（マス/秒）・はしで 止まる秒
+    CRUMBLE_T: 0.4,       // くずれる床（C）：玉が 通りぬけて（中心が マスから出て）この秒のあと 穴になる
+    DARK_SHOW: 2.0, DARK_FADE: 0.5, DARK_R: 3.0, // 暗やみ（面の dark: true）：最初の2秒は 全体を見せる・0.5秒で 暗くなる・見える半径（マス）
   };
   const BUMPERS = { // 三角バンパー：三角の頂点（マスの中の位置）と ななめの面の外向き
     '1': { v: [[0, 0], [1, 0], [0, 1]], n: [1, 1] },   // ◤
@@ -103,6 +108,7 @@
       if (kind === 'clunk') { tone(160, 70, 0.18, 'square', 0.1, 0); tone(900, 300, 0.06, 'triangle', 0.06, 0); }
       if (kind === 'warp') { tone(300, 1400, 0.22, 'sine', 0.08, 0); tone(600, 2000, 0.18, 'sine', 0.04, 0.05); }
       if (kind === 'boing') tone(260, 520, 0.12, 'triangle', 0.1, 0);
+      if (kind === 'crumble') { tone(220, 60, 0.25, 'sawtooth', 0.05, 0); tone(120, 50, 0.2, 'square', 0.04, 0.05); }
       if (kind === 'goal') [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.1, i * 0.09));
     } catch (e) {}
   }
@@ -147,6 +153,7 @@
     G.si = practice ? -1 : i; G.stage = st; G.rows = st.map.length; G.cols = st.map[0].length;
     G.pits = []; G.holes = []; G.goal = null; G.arrows = []; G.switches = []; G.doors = [];
     G.magnets = []; G.fans = []; G.pistons = []; G.bumpers = []; G.warps = []; G.traps = []; G.ice = false;
+    G.springs = []; G.plats = []; G.crumbles = []; G.voids = new Set(); G.rev = false;
     st.map.forEach((row, r) => [...row].forEach((ch, c) => {
       const p = { x: c + 0.5, y: r + 0.5 };
       if (ch === 'S') G.start = p;
@@ -162,10 +169,23 @@
       if ('WXYZ'.includes(ch)) G.warps.push(Object.assign(p, { id: ch }));
       if (ch === 'T' || ch === 't') G.traps.push(Object.assign(p, { off: ch === 't' ? P.TRAP_T / 2 : 0 }));
       if (ch === '~') G.ice = true;
+      if (ch === 'J') G.springs.push(p);
+      if (ch === 'C') G.crumbles.push(Object.assign(p, { c, r, state: 0, t: 0 }));
+      if (ch === 'R') G.rev = true;
+      if (ch === '=' || ch === 'L') G.voids.add(c + ',' + r);
+      if (ch === 'L') G.plats.push({ c, r });
       if (ch === 'a' || ch === 'b' || ch === 'c') G.holes.push(Object.assign(p, { pts: { a: 10, b: 50, c: 100 }[ch], taken: false }));
     }));
     // ワープの ペア・ピストンの向き（となりの 床のほうへ出る）
     G.warps.forEach((w) => { w.to = G.warps.find((o) => o !== w && o.id === w.id) || w; });
+    // 動く床：L から となりの = を まっすぐ たどった はしまで 往復（L は 道の はしに 置く）
+    G.plats.forEach((pl) => {
+      const at = (c, r) => (st.map[r] || '')[c];
+      const horiz = at(pl.c + 1, pl.r) === '=' || at(pl.c - 1, pl.r) === '=';
+      const [dx, dy] = horiz ? (at(pl.c + 1, pl.r) === '=' ? [1, 0] : [-1, 0]) : (at(pl.c, pl.r + 1) === '=' ? [0, 1] : [0, -1]);
+      let n = 0; while (at(pl.c + dx * (n + 1), pl.r + dy * (n + 1)) === '=') n++;
+      Object.assign(pl, { dx, dy, n, x: pl.c + 0.5, y: pl.r + 0.5, vx: 0, vy: 0 });
+    });
     G.pistons.forEach((pp) => {
       const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const ch = (st.map[pp.r + dy] || '')[pp.c + dx]; return ch && ch !== '#' && ch !== 'P'; });
       pp.d = d || [0, 1];
@@ -176,6 +196,17 @@
     const ch = G.stage.map[r][c];
     return ch === '#' || ch === 'P' || (ch === 'D' && !G.doorsOpen);
   };
+  // 動く床の 位置（t 秒）：はしで PLAT_WAIT 止まる → n マス 進む → 止まる → もどる。dock：0＝はじめのはし・1＝先のはし・-1＝動いている
+  function platAt(pl, t) {
+    const tm = pl.n / P.PLAT_V, W = P.PLAT_WAIT, cyc = 2 * (W + tm), u = ((t % cyc) + cyc) % cyc;
+    let s, dock = -1, rem = 0;
+    if (u < W) { s = 0; dock = 0; rem = W - u; }
+    else if (u < W + tm) s = (u - W) * P.PLAT_V;
+    else if (u < 2 * W + tm) { s = pl.n; dock = 1; rem = 2 * W + tm - u; }
+    else s = pl.n - (u - 2 * W - tm) * P.PLAT_V;
+    return { x: pl.c + 0.5 + pl.dx * s, y: pl.r + 0.5 + pl.dy * s, s, dock, rem };
+  }
+  const onPlat = (pl, x, y) => Math.abs(x - pl.x) <= 0.5 && Math.abs(y - pl.y) <= 0.5;
   const tileAt = (x, y) => { const c = Math.floor(x), r = Math.floor(y); return r < 0 || c < 0 || r >= G.rows || c >= G.cols ? '#' : G.stage.map[r][c]; };
 
   // recal：面の開始・やりなおしのとき true（持っている姿勢を約1秒 平均して まっすぐの基準にする）
@@ -183,7 +214,9 @@
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
     G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
-    G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null;
+    G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null; G.springLock = null;
+    G.crumbles.forEach((k) => { k.state = 0; k.t = 0; });
+    G.plats.forEach((pl) => { const q = platAt(pl, 0); pl.x = q.x; pl.y = q.y; pl.vx = pl.vy = 0; });
     if (G.tut) { if (!G.tut.done) G.tutPending = G.tut.kind; closeTut(); } // 説明の途中でやりなおし → もう一度出す
     if (recal && settings.ctl === 'tilt' && (orient.ok || orient.listening)) {
       G.phase = 'ready';
@@ -236,10 +269,18 @@
     const B = G.ball;
     const onGround = G.air <= 0;
     const onIce = G.ice && onGround && tileAt(G.x, G.y) === '~';
-    const pits = G.traps.length ? G.pits.concat(G.traps.filter(trapOpen)) : G.pits;
+    let pits = G.traps.length ? G.pits.concat(G.traps.filter(trapOpen)) : G.pits;
+    if (G.crumbles.length) pits = pits.concat(G.crumbles.filter((k) => k.state === 2));
+    // 動く床：のっている玉を いっしょに 運ぶ（玉の速さは 床に対しての速さ）
+    for (const pl of G.plats) {
+      const q = platAt(pl, G.time);
+      if (onGround && onPlat(pl, G.x, G.y)) { G.x += q.x - pl.x; G.y += q.y - pl.y; }
+      pl.vx = (q.x - pl.x) / dt; pl.vy = (q.y - pl.y) / dt; pl.x = q.x; pl.y = q.y;
+    }
     if (onGround) {
       const grip = onIce ? P.ICE_GRIP : 1; // すべる床：かたむきが 効きにくい
-      ax = G.tiltX * B.acc * grip; ay = G.tiltY * B.acc * grip;
+      const rev = G.rev && tileAt(G.x, G.y) === 'R' ? -1 : 1; // 重力が変わる床：かたむきの向きが 反対（左右・上下とも）
+      ax = G.tiltX * B.acc * grip * rev; ay = G.tiltY * B.acc * grip * rev;
       // 一方通行の床：矢印の向きに押される（鉄球は 押されにくい）
       const ar = ARROWS[tileAt(G.x, G.y)];
       if (ar) { ax += ar[0] * P.ONEWAY_ACC * B.arrow; ay += ar[1] * P.ONEWAY_ACC * B.arrow; }
@@ -268,6 +309,12 @@
     oneWayGates(px, py);
     machines();
     collide();
+    // くずれる床：玉の中心が のると ひびが入り、マスから出て CRUMBLE_T 秒で 穴になる（落ちる・やり直すと もとにもどる）
+    for (const k of G.crumbles) {
+      const inside = Math.floor(G.x) === k.c && Math.floor(G.y) === k.r;
+      if (k.state === 0 && inside && G.air <= 0) { k.state = 1; k.t = 0; }
+      else if (k.state === 1 && !inside) { k.t += dt; if (k.t >= P.CRUMBLE_T) { k.state = 2; sfx('crumble'); } }
+    }
     if (G.air > 0) {
       G.air -= dt;
       G.z = G.air > 0 ? Math.sin(Math.PI * (1 - G.air / P.JUMP_T)) * P.JUMP_H : 0;
@@ -279,6 +326,10 @@
     for (const h of pits) {
       if (Math.hypot(h.x - G.x, h.y - G.y) < P.PIT_R) { G.phase = 'fall'; G.fallAt = h; G.anim = 0; sfx('fall'); return; }
     }
+    // 動く床の道（下は穴）：床に のっていないと 落ちる
+    if (G.voids.size && G.voids.has(Math.floor(G.x) + ',' + Math.floor(G.y)) && !G.plats.some((pl) => onPlat(pl, G.x, G.y))) {
+      G.phase = 'fall'; G.fallAt = { x: G.x, y: G.y }; G.anim = 0; sfx('fall'); return;
+    }
     // 引く磁石の まん中に くっついたら 失敗（スタートへ）
     if (B.magnet) for (const m of G.magnets) {
       if (m.pull && Math.hypot(m.x - G.x, m.y - G.y) < P.MAG_CATCH) { G.phase = 'fall'; G.fallKind = 'magnet'; G.fallAt = m; G.anim = 0; sfx('clunk'); toast('磁石に くっついた！', 900); return; }
@@ -289,6 +340,11 @@
       if (w !== G.warpLock && w.to !== w && Math.hypot(w.x - G.x, w.y - G.y) < P.WARP_R) {
         G.x = w.to.x; G.y = w.to.y; G.warpLock = w.to; sfx('warp'); break;
       }
+    }
+    // バネ床：のると 自動で ジャンプ（ジャンプと同じ）。はなれるまで もう一度は とばない
+    if (G.springLock && Math.hypot(G.springLock.x - G.x, G.springLock.y - G.y) > 0.5) G.springLock = null;
+    for (const s of G.springs) {
+      if (s !== G.springLock && Math.hypot(s.x - G.x, s.y - G.y) < P.SPRING_R) { G.springLock = s; jump(true); sfx('boing'); return; }
     }
     jumpBubble();
     if (Math.hypot(G.goal.x - G.x, G.goal.y - G.y) < P.GOAL_R * 0.7) { G.phase = 'goalin'; G.anim = 0; sfx('goal'); return; }
@@ -433,7 +489,7 @@
     }
   }
 
-  function jump() {
+  function jump(spring) {
     if (G.phase === 'tut') { // 説明の中：その場で ぴょんと とぶ → できた！
       if (G.paused || G.air > 0 || G.tut.kind !== 'jump' || G.tut.done) return;
       G.vx = G.vy = 0; G.air = P.JUMP_T; sfx('jump'); tutDone();
@@ -443,10 +499,10 @@
     let sp = Math.hypot(G.vx, G.vy);
     if (sp < P.JUMP_MINV) {
       let dx = G.vx, dy = G.vy, d = sp;
-      if (d < 0.2) { dx = G.tiltX; dy = G.tiltY; d = Math.hypot(dx, dy); }
-      if (d > 0.05) { G.vx = dx / d * P.JUMP_MINV; G.vy = dy / d * P.JUMP_MINV; }
+      if (d < 0.2 && !spring) { dx = G.tiltX; dy = G.tiltY; d = Math.hypot(dx, dy); } // バネ床で 止まっていたら その場で とぶ
+      if (d > 0.05 && (!spring || d >= 0.2)) { G.vx = dx / d * P.JUMP_MINV; G.vy = dy / d * P.JUMP_MINV; }
     }
-    G.air = P.JUMP_T; sfx('jump');
+    G.air = P.JUMP_T; if (!spring) sfx('jump');
   }
 
   // ---- 操作の説明（チュートリアル） ----
@@ -821,6 +877,8 @@
     G.magnets.forEach((m) => LOOK.drawMagnet(ctx, ox + m.x * ts, oy + m.y * ts, ts, m.pull, G.ball.magnet, ts1));
     if (G.pistons.length) { const [ext] = pistonExt(G.time); G.pistons.forEach((pp) => LOOK.drawPiston(ctx, ox + pp.c * ts, oy + pp.r * ts, ts, pp.d, ext, L)); }
     G.fans.forEach((f) => LOOK.drawFan(ctx, ox + f.x * ts, oy + f.y * ts, ts, fanAngle(f), f.arms, P.FAN_L, L));
+    G.crumbles.forEach((k) => LOOK.drawCrumble(ctx, ox + k.c * ts, oy + k.r * ts, ts, k.state, k.t / P.CRUMBLE_T, ts1, L));
+    G.plats.forEach((pl) => { const q = platAt(pl, G.time); LOOK.drawPlat(ctx, ox + (q.x - 0.5) * ts, oy + (q.y - 0.5) * ts, ts, L); });
     // 玉
     let r = P.R * ts, bx = ox + G.x * ts, by = oy + G.y * ts, scale = 1, mood = 'normal';
     if (G.phase === 'fall') { scale = G.fallKind === 'magnet' ? 1 : Math.max(0, 1 - G.anim / 0.45); mood = 'fall'; }
@@ -838,6 +896,13 @@
       G.blinkT -= 1 / 60; const blink = G.blinkT < 0.12; if (G.blinkT < 0) G.blinkT = 2 + Math.random() * 3;
       LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx: G.lookX, ly: G.lookY, mood, blink, ball: G.ball });
     }
+    // 暗やみ：玉のまわり DARK_R マスだけ 見える（最初の DARK_SHOW 秒は 全体＝ゴールの位置が わかる）
+    const dk = darkness();
+    if (dk > 0) {
+      const g = ctx.createRadialGradient(bx, by - lift, P.DARK_R * ts * 0.72, bx, by - lift, P.DARK_R * ts);
+      g.addColorStop(0, 'rgba(8,6,14,0)'); g.addColorStop(1, 'rgba(8,6,14,' + (0.97 * dk) + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
     // 穴の前の吹き出し
     if (G.bubbleT > 0 && G.phase === 'play') drawBubble(bx, by - lift - r * 1.3, ctlMode() === 'pc' ? 'スペースで ジャンプ！' : 'タップで ジャンプ！', Math.min(1, G.bubbleT / 0.25));
     // なぞる操作の目じるし
@@ -851,6 +916,12 @@
     }
   }
 
+  // 暗やみの こさ 0〜1（説明・まっすぐの基準の間と 最初の2秒は 0）
+  function darkness() {
+    if (!G.stage || !G.stage.dark) return 0;
+    if (G.phase !== 'play' && G.phase !== 'fall' && G.phase !== 'goalin') return 0;
+    return Math.max(0, Math.min(1, (G.time - P.DARK_SHOW) / P.DARK_FADE));
+  }
   function drawBubble(x, y, text, a) {
     ctx.save(); ctx.globalAlpha = a;
     ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1022,5 +1093,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, jump, step, lay: () => lay, orient, tiltCurve, music: MUSIC };
+  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, music: MUSIC };
 })();

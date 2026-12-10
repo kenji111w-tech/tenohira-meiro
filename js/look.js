@@ -91,7 +91,21 @@
   }
 
   // 盤（動かない部分）をかく。lay = {ox, oy, ts, cols, rows, fw}
+  // 2つの色を まぜる（k＝b の割合）
+  function mix(a, b, k) {
+    const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const x = p(a), y = p(b);
+    return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, '0')).join('');
+  }
+  // エリアの色味（絵柄は そのまま。床と 箱の わくの色だけ 少し変える）
+  const AREA = {
+    factory: (L) => Object.assign({}, L, { // 機械工場（31〜50面）：鉄の灰色を まぜる
+      box: mix(L.box, '#7f8a96', 0.5), boxGrain: mix(L.boxGrain, '#5a636d', 0.5), boxEdge: mix(L.boxEdge, '#3c434b', 0.5),
+      paper: mix(L.paper, '#9aa6b2', 0.22), bolts: true,
+    }),
+  };
   function drawBoard(ctx, stage, lay, L) {
+    if (stage.area && AREA[stage.area]) L = AREA[stage.area](L);
     const { ox, oy, ts, cols, rows, fw } = lay;
     const W = cols * ts, H = rows * ts;
     // 箱の外わく（木）
@@ -111,6 +125,14 @@
     ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 1;
     [[ox - fw, oy - fw, ox, oy], [ox + W + fw, oy - fw, ox + W, oy], [ox - fw, oy + H + fw, ox, oy + H], [ox + W + fw, oy + H + fw, ox + W, oy + H]]
       .forEach(([a, b, c, d]) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); });
+    // 工場：わくの すみに ねじ
+    if (L.bolts) {
+      for (const [x, y] of [[ox - fw / 2, oy - fw / 2], [ox + W + fw / 2, oy - fw / 2], [ox - fw / 2, oy + H + fw / 2], [ox + W + fw / 2, oy + H + fw / 2]]) {
+        ctx.fillStyle = '#c9d0d8'; ctx.strokeStyle = '#3c434b'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(x, y, fw * 0.22, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - fw * 0.14, y); ctx.lineTo(x + fw * 0.14, y); ctx.stroke();
+      }
+    }
     // 床（印刷した紙）
     ctx.fillStyle = L.paper; ctx.fillRect(ox, oy, W, H);
     ctx.strokeStyle = L.grid; ctx.lineWidth = 1;
@@ -175,6 +197,49 @@
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = Math.max(1.5, ts * 0.05); ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(x + ts * 0.2, y + ts * 0.45); ctx.lineTo(x + ts * 0.45, y + ts * 0.2);
       ctx.moveTo(x + ts * 0.5, y + ts * 0.8); ctx.lineTo(x + ts * 0.8, y + ts * 0.5); ctx.stroke();
+    }
+    // 重力が変わる床（R）：むらさきの板に 黄色の ななめじま＋ぐるっと回る 2本の矢印（かたむきが 反対になる しるし）
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (map[r][c] !== 'R') continue;
+      const x = ox + c * ts, y = oy + r * ts, cx = x + ts / 2, cy = y + ts / 2;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, ts + 0.5, ts + 0.5); ctx.clip();
+      ctx.fillStyle = '#8a3fc4'; ctx.fillRect(x, y, ts + 0.5, ts + 0.5);
+      ctx.strokeStyle = 'rgba(255,214,60,.55)'; ctx.lineWidth = ts * 0.1;
+      for (let k = -2; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * ts * 0.33, y); ctx.lineTo(x + k * ts * 0.33 + ts, y + ts); ctx.stroke(); }
+      ctx.restore();
+      ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(1.5, ts * 0.08); ctx.lineCap = 'round';
+      for (const a0 of [0, Math.PI]) {
+        ctx.beginPath(); ctx.arc(cx, cy, ts * 0.24, a0 + 0.3, a0 + 2.6); ctx.stroke();
+        const a = a0 + 2.6, hx = cx + Math.cos(a) * ts * 0.24, hy = cy + Math.sin(a) * ts * 0.24;
+        ctx.beginPath(); ctx.moveTo(hx + Math.cos(a + 0.9) * ts * 0.12, hy + Math.sin(a + 0.9) * ts * 0.12);
+        ctx.lineTo(hx + Math.cos(a - 0.7) * ts * 0.12, hy + Math.sin(a - 0.7) * ts * 0.12); ctx.lineTo(hx + Math.cos(a + 1.57) * ts * 0.14, hy + Math.sin(a + 1.57) * ts * 0.14); ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = '#4a1670'; ctx.lineWidth = Math.max(1, ts * 0.04); ctx.strokeRect(x + 1, y + 1, ts - 2, ts - 2);
+    }
+    // バネ床（J）：緑の板に 銀の ばね（ジグザグ）
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (map[r][c] !== 'J') continue;
+      const x = ox + c * ts, y = oy + r * ts, cx = x + ts / 2, cy = y + ts / 2;
+      ctx.fillStyle = 'rgba(40,20,5,.2)'; ctx.beginPath(); ctx.arc(cx + ts * 0.05, cy + ts * 0.07, ts * 0.38, 0, 7); ctx.fill();
+      ctx.fillStyle = '#3fae4a'; ctx.strokeStyle = '#1d5a23'; ctx.lineWidth = Math.max(1, ts * 0.04);
+      ctx.beginPath(); ctx.arc(cx, cy, ts * 0.38, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#eef2f5'; ctx.lineWidth = Math.max(1.5, ts * 0.07); ctx.lineJoin = 'round';
+      ctx.beginPath(); for (let k = 0; k <= 6; k++) { const xx = cx - ts * 0.22 + k * ts * 0.0733, yy = cy + (k % 2 ? -1 : 1) * ts * 0.13; k ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); } ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(ts * 0.16)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('▲', cx, cy - ts * 0.26);
+    }
+    // 動く床の道（= と L）：下が穴の みぞ＋レール
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const ch = map[r][c]; if (ch !== '=' && ch !== 'L') continue;
+      const x = ox + c * ts, y = oy + r * ts;
+      const horiz = map[r][c - 1] === '=' || map[r][c + 1] === '=' || map[r][c - 1] === 'L' || map[r][c + 1] === 'L';
+      ctx.fillStyle = '#120c08'; ctx.fillRect(x, y, ts + 0.5, ts + 0.5);
+      ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(x + ts * 0.1, y + ts * 0.1, ts * 0.8, ts * 0.8);
+      ctx.strokeStyle = '#8d949c'; ctx.lineWidth = Math.max(1.5, ts * 0.06);
+      ctx.beginPath();
+      if (horiz) { ctx.moveTo(x, y + ts * 0.3); ctx.lineTo(x + ts, y + ts * 0.3); ctx.moveTo(x, y + ts * 0.7); ctx.lineTo(x + ts, y + ts * 0.7); }
+      else { ctx.moveTo(x + ts * 0.3, y); ctx.lineTo(x + ts * 0.3, y + ts); ctx.moveTo(x + ts * 0.7, y); ctx.lineTo(x + ts * 0.7, y + ts); }
+      ctx.stroke();
     }
     // 三角バンパー（1 ◤ 2 ◥ 3 ◣ 4 ◢）：ななめの面は 赤いゴムの帯
     const TRI = { '1': [[0, 0], [1, 0], [0, 1]], '2': [[0, 0], [1, 0], [1, 1]], '3': [[0, 0], [0, 1], [1, 1]], '4': [[1, 0], [1, 1], [0, 1]] };
@@ -528,7 +593,45 @@
     ctx.restore();
   }
 
+  // くずれる床：state 0＝石の板（ひび少し）・1＝ひびが広がって ゆれる・2＝穴（k＝くずれるまでの進み 0〜1）
+  function drawCrumble(ctx, x, y, ts, state, k, t, L) {
+    const cx = x + ts / 2, cy = y + ts / 2;
+    ctx.save();
+    if (state === 2) {
+      holeAt(ctx, cx, cy, ts * 0.42, L, 'pit');
+      ctx.fillStyle = '#8b7a66';
+      for (const [a, b] of [[-0.38, -0.4], [0.32, -0.36], [-0.4, 0.3], [0.36, 0.38]]) { ctx.beginPath(); ctx.arc(cx + a * ts, cy + b * ts, ts * 0.05, 0, 7); ctx.fill(); }
+      ctx.restore(); return;
+    }
+    const sh = state === 1 ? Math.sin(t * 60) * ts * 0.03 * (0.4 + k) : 0;
+    ctx.translate(sh, 0);
+    ctx.fillStyle = state === 1 ? '#b9a688' : '#c9b89c'; ctx.strokeStyle = '#6e5c46'; ctx.lineWidth = Math.max(1, ts * 0.04);
+    ctx.fillRect(x + ts * 0.05, y + ts * 0.05, ts * 0.9, ts * 0.9); ctx.strokeRect(x + ts * 0.05, y + ts * 0.05, ts * 0.9, ts * 0.9);
+    ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = Math.max(1, ts * (state === 1 ? 0.06 : 0.035)); ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x + ts * 0.2, y + ts * 0.15); ctx.lineTo(x + ts * 0.42, y + ts * 0.45); ctx.lineTo(x + ts * 0.35, y + ts * 0.7); ctx.lineTo(x + ts * 0.5, y + ts * 0.88);
+    ctx.moveTo(x + ts * 0.42, y + ts * 0.45); ctx.lineTo(x + ts * 0.75, y + ts * 0.35); ctx.lineTo(x + ts * 0.85, y + ts * 0.15);
+    if (state === 1) { ctx.moveTo(x + ts * 0.42, y + ts * 0.45); ctx.lineTo(x + ts * 0.7, y + ts * 0.7); ctx.lineTo(x + ts * 0.9, y + ts * 0.75); ctx.moveTo(x + ts * 0.1, y + ts * 0.55); ctx.lineTo(x + ts * 0.35, y + ts * 0.7); }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 動く床：鉄の板（黄と黒の ふち・ねじ）。x,y＝左上
+  function drawPlat(ctx, x, y, ts, L) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x + ts * 0.08, y + ts * 0.1, ts, ts);
+    ctx.fillStyle = '#f5c518'; ctx.fillRect(x, y, ts, ts);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, ts, ts); ctx.clip();
+    ctx.strokeStyle = '#222'; ctx.lineWidth = ts * 0.07;
+    for (let k = -2; k < 6; k++) { ctx.beginPath(); ctx.moveTo(x + k * ts * 0.22, y); ctx.lineTo(x + k * ts * 0.22 + ts, y + ts); ctx.stroke(); }
+    ctx.restore();
+    const g = ctx.createLinearGradient(x, y, x + ts, y + ts); g.addColorStop(0, '#d5dae0'); g.addColorStop(1, '#8a929b');
+    ctx.fillStyle = g; ctx.fillRect(x + ts * 0.12, y + ts * 0.12, ts * 0.76, ts * 0.76);
+    ctx.strokeStyle = '#3c434b'; ctx.lineWidth = Math.max(1, ts * 0.04); ctx.strokeRect(x + 1, y + 1, ts - 2, ts - 2);
+    ctx.fillStyle = '#5b636c';
+    for (const [a, b] of [[0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78]]) { ctx.beginPath(); ctx.arc(x + a * ts, y + b * ts, ts * 0.04, 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWarp, drawTrap };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWarp, drawTrap, drawCrumble, drawPlat, mix };
 })();
