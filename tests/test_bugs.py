@@ -6,6 +6,7 @@
   X4 クリアの タイムは 0.1秒に まるめて ★2・はやさの点・玉ごとの記録に使う（「12.0 秒（目標 12 秒）」なら ★2）
   X5 画面が 横に 回ったとき（自動回転）：傾きを 画面の向きに 合わせる（90°＝本体を 左へ 回した：本体の右が 下 → 画面の 上へ／270°＝下へ／180°＝反対）。縦は 今まで通り
   X6 落ちている途中に 画面を はなれても 止まる（もどると ひとやすみ）。止めている間は 落ちる動きも 進まない・つづけると 最初から
+  X7 タイトルから 面えらびへ：いちばん先の 開いている面（80面まで クリア → 81面）が 見える（1面だけの ときは 上のまま）
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -161,6 +162,16 @@ async def main():
         ok("X6 落ちている途中に 画面を はなれると 止まる → つづけると 最初から", ph0 == "fall" and mid == {"ph": "fall", "paused": True, "ov": True} and end["ph"] == "play" and abs(end["y"] - end["sy"]) < 0.5, (ph0, mid, end))
         allerrs += errs
         await ctx.close()
+
+        # X7 面えらびの スクロール
+        for n, want_top in ((80, False), (0, True)):
+            ctx, pg, errs = await page(br, ONCE(NO_TUT + (CLEARED(n) if n else "")))
+            await pg.goto(URL); await pg.click("#btnStart"); await pg.wait_for_timeout(100)
+            r = await pg.evaluate(f"""(()=>{{const l=document.getElementById('stageList'), b=document.querySelector('[data-stage="{n + 1}"]').getBoundingClientRect(), lr=l.getBoundingClientRect();
+              return {{top: l.scrollTop, vis: b.top >= lr.top && b.bottom <= lr.bottom}};}})()""")
+            ok(f"X7 面えらび：{n + 1}面が 見える" + ("（上のまま）" if want_top else ""), r["vis"] and ((r["top"] == 0) == want_top), r)
+            allerrs += errs
+            await ctx.close()
 
         # X3 壁を すりぬけない
         ctx, pg, errs = await page(br, NO_TUT + ";" + BALLS_SEEN)

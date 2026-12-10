@@ -1099,7 +1099,15 @@
   });
   $('btnSettingsClose').addEventListener('click', () => { overlay('ovSettings', false); if (settingsBack) settingsBack(); });
 
-  $('btnStart').addEventListener('click', () => { renderSelect(); show('scrSelect'); });
+  $('btnStart').addEventListener('click', () => {
+    renderSelect(); show('scrSelect');
+    // タイトルから 来たときは いちばん先の 開いている面が 見えるように（100面あるので 毎回 下まで さがさなくて よいように）
+    const open = [...document.querySelectorAll('.stage-btn:not([disabled])')].pop(), list = $('stageList');
+    if (open && list.scrollTop === 0) {
+      const y = open.getBoundingClientRect().top - list.getBoundingClientRect().top; // リストの 上からの 位置
+      if (y + open.offsetHeight > list.clientHeight) list.scrollTop = y - list.clientHeight / 2 + open.offsetHeight / 2;
+    }
+  });
   $('btnTitleSettings').addEventListener('click', () => openSettings(null));
   $('btnSelectBack').addEventListener('click', () => show('scrTitle'));
   $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall' || G.phase === 'ready' || G.phase === 'tut') { G.paused = false; overlay('ovPause', false); resetBall(true); } });
