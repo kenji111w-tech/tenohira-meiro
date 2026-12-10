@@ -111,6 +111,10 @@
       box: mix(L.box, '#3b4170', 0.7), boxGrain: mix(L.boxGrain, '#262a4d', 0.7), boxEdge: mix(L.boxEdge, '#191c36', 0.7),
       paper: mix(L.paper, '#dcdcf2', 0.3),
     }),
+    castle: (L) => Object.assign({}, L, { // 最後の城（91〜100面）：わくに 古い石の 赤みがかった 灰色・床に 石だたみの 生成りを まぜる
+      box: mix(L.box, '#6e6466', 0.8), boxGrain: mix(L.boxGrain, '#4c4446', 0.8), boxEdge: mix(L.boxEdge, '#2c2628', 0.8),
+      paper: mix(L.paper, '#e9dfcc', 0.35),
+    }),
   };
   function drawBoard(ctx, stage, lay, L) {
     if (stage.area && AREA[stage.area]) L = AREA[stage.area](L);
