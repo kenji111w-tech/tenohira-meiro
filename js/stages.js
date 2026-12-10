@@ -1697,7 +1697,7 @@ window.MEIRO_STAGES = [
   },
   {
     no: 93, name: '鉄の 回廊', target: 12, area: 'castle',
-    hint: '右へ 押す 矢印の 回廊と ピストン',
+    hint: '右へ・左へ 押す 矢印の 回廊と ピストン',
     map: [
       '#G....#',
       '#.....#',
