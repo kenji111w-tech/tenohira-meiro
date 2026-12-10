@@ -1,6 +1,6 @@
 # 手のひら迷路
 
-木の箱を傾けて、顔つきの玉をゴールの穴へ。スマホで遊べるブラウザゲーム（試作 0.1）。
+木の箱を傾けて、顔つきの玉をゴールの穴へ。スマホで遊べるブラウザゲーム（ver 1.0）。
 
 - 遊ぶ：`index.html` をブラウザで開く（静的なファイルだけ・外部への通信なし。音楽は http(s) で開いたときだけ鳴る：例 `python3 -m http.server`）
 - 公開予定：https://kenji111w-tech.github.io/tenohira-meiro/ （GitHub Pages：main / root）
