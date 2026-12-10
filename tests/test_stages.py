@@ -13,10 +13,13 @@
       バネ（のると とぶ → 2マス先に着地）・動く床（はしの となりで 待って のる → 反対の はしで おりる）・重力が変わる床（かたむきを 反対に）にも 対応
       51面からは 氷の玉も（61面から ゴムも）。くずれる床（1回だけ 通れる）・穴2つ以上の ジャンプ（止まらずに 助走。氷の玉は 矢印か 長い助走で 穴4つまで）・
       すべる床（止まれる速さを 見こして 傾ける）にも 対応
+      71面からは ワープ（入って ペアから出る）・開閉床（先読みで 待つ）・風（押される分を 打ち消す）にも 対応。
+      ジャンプなしでも ためして（解けない玉は ジャンプなしで 解けたら 記録）、ジャンプの近道の 差を stages.tsv に書く
   A2 目標タイム（stages.js）が 自動クリア時間 ×1.4〜2.0 の間（仮置き）
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
   A4 面えらびが 50面でも 320/390/430 幅で はみ出さない・最後の面まで押せる
   A5 新しい床（一方通行・スイッチ扉）の動き
+  A7 71面から：ジャンプありが ジャンプなしより 20% 以上 速いのは ジャンプが主役の面（stages.js の jumpMain）だけ
   A6 21・25面：反対に傾けないと 矢印の出口の先の穴へ／まちがいの矢印でもどる／おされる矢印から 横へ ぬけられる
   全体 ページのエラー 0
 """
@@ -27,7 +30,7 @@ from common import serve, ok, results, SHOTS, ROOT
 
 URL = serve() + "/index.html"
 ARROWS = {'>': (1, 0), '<': (-1, 0), '^': (0, -1), 'v': (0, 1)}
-LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=1234")   # 31面から：磁石・羽根・ピストン・すべる床・バネ・動く床・くずれる床・重力が変わる床・三角バンパー
+LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=1234") | set("WXYZTtB")   # 31面から：磁石・羽根・ピストン・すべる床・バネ・動く床・くずれる床・重力が変わる床・三角バンパー／71面から：ワープ・開閉床・送風機
 
 
 def ball_try(no):
@@ -35,12 +38,13 @@ def ball_try(no):
     return ["wood", "iron"] + (["ice"] if no > 50 else []) + (["rubber"] if no > 60 else [])
 
 
-def plan(m, ball="wood", strict_arrow=False, ice_world=False):
+def plan(m, ball="wood", strict_arrow=False, ice_world=False, nojump=False):
     """道すじ（マスの列）と ジャンプ・バネ・動く床の印を返す。
     ball＝'iron' のときは 引く磁石（M）の 1.9 マス以内を 通らない（くっつくから）。
     strict_arrow：木の玉は 矢印の上を 横へ 長く 進むのが にがて（31面から。手間 8）
     ice_world（51面から）：くずれる床（C）は 1回だけ 通れる（通ったら 穴）・ジャンプで 穴を 2つまで こえる（助走2マス）。
-      氷の玉は まっすぐの助走（6マス）が あれば 穴4つまで（速さ 9.5）。三角バンパー（1〜4）は 壁として よける"""
+      氷の玉は まっすぐの助走（6マス）が あれば 穴4つまで（速さ 9.5）。三角バンパー（1〜4）は 壁として よける
+    nojump：ジャンプしない（バネは 使う）。71面から ジャンプの近道が 大きく 得に なっていないかを 比べる"""
     R, C = len(m), len(m[0])
     at = lambda c, r: m[r][c] if 0 <= r < R and 0 <= c < C else '#'
     holes = [(c, r) for r in range(R) for c in range(C) if m[r][c] in 'abc']
@@ -65,7 +69,7 @@ def plan(m, ball="wood", strict_arrow=False, ice_world=False):
 
     def floor_ok(c, r, door, cm=0):
         ch = at(c, r)
-        if ch in '#OP=LJ1234': return False
+        if ch in '#OPB=LJ1234': return False
         if ch == 'C' and crs and cm >> crs.index((c, r)) & 1: return False   # 通った くずれる床は 穴
         if ch == 'D' and not door: return False
         if ball == "iron" and any((c - a) ** 2 + (r - b) ** 2 < 1.9 ** 2 for a, b in mags): return False
@@ -83,10 +87,16 @@ def plan(m, ball="wood", strict_arrow=False, ice_world=False):
                 else: step = 8 if strict_arrow else 3
             nc, nr = c + dx, r + dy
             nch = at(nc, nr)
+            # ワープ（71面から）：入ると ペアの穴へ（そこから 先へ進む）
+            if nch in 'WXYZ' and floor_ok(nc, nr, door, cm):
+                if nch in ARROWS: continue
+                pair = next(((c2, r2) for r2 in range(R) for c2 in range(C) if m[r2][c2] == nch and (c2, r2) != (nc, nr)), None)
+                if pair: yield pair, step + 1, ('warp', (nc, nr), pair)
+                continue
             # バネ床：のると とぶ → 2マス先に 着地（まん中は 穴でもよい）。バネの上では 曲がらない
             if nch == 'J':
                 mc, mr, lc, lr = c + 2 * dx, r + 2 * dy, c + 3 * dx, r + 3 * dy
-                if (ch not in ARROWS or (dx, dy) != (-ARROWS[ch][0], -ARROWS[ch][1])) and at(mc, mr) not in '#P' and floor_ok(lc, lr, door, cm) and at(lc, lr) not in ARROWS:
+                if (ch not in ARROWS or (dx, dy) != (-ARROWS[ch][0], -ARROWS[ch][1])) and at(mc, mr) not in '#PB' and floor_ok(lc, lr, door, cm) and at(lc, lr) not in ARROWS:
                     yield (lc, lr), 4, ('spring', (nc, nr), (mc, mr))
                 continue
             if floor_ok(nc, nr, door, cm):
@@ -96,7 +106,7 @@ def plan(m, ball="wood", strict_arrow=False, ice_world=False):
             if ch in ARROWS and (dx, dy) != ARROWS[ch]: continue  # 矢印の上から 横へは ジャンプしない
             # ジャンプ：今のマス（助走）→ ふみきりのマス → 穴を1つ越えて 着地
             ach, pch = at(c + dx, r + dy), at(c + 2 * dx, r + 2 * dy)
-            if pch == 'O' and ach not in ARROWS and floor_ok(c + dx, r + dy, door, cm) and (ch not in ARROWS or ARROWS[ch] == (dx, dy)):
+            if not nojump and pch == 'O' and ach not in ARROWS and floor_ok(c + dx, r + dy, door, cm) and (ch not in ARROWS or ARROWS[ch] == (dx, dy)):
                 k = 1
                 while ice_world and at(c + (2 + k) * dx, r + (2 + k) * dy) == 'O': k += 1
                 run = 0   # まっすぐの助走（今のマスの うしろ）
@@ -167,6 +177,9 @@ def waypoints(m, pl):
                 seq.append((pc, pr, rk, None))
             seq.append((lc, lr, 'jump', None))
             seq.append((pos[0], pos[1], 'land', None))
+        elif tag and tag[0] == 'warp':
+            seq.append((tag[1][0], tag[1][1], 'warp', None))
+            seq.append((pos[0], pos[1], 'wout', None))
         elif tag and tag[0] == 'spring':
             seq.append((tag[1][0], tag[1][1], 'spring', None))
             seq.append((pos[0], pos[1], 'land', None))
@@ -208,7 +221,8 @@ BOT_JS = r"""(([si, wps, maxT, ball, look]) => {
     kp = kp || 1.2; kd = kd || 0.9;
     const ar = (!ride && AR[tile()]) || [0, 0];
     const ff = G.air <= 0 ? P.ONEWAY_ACC * B.arrow / B.acc : 0;
-    let a = cl(kp * (tx - G.x) - kd * G.vx - ar[0] * ff), b = cl(kp * (ty - G.y) - kd * G.vy - ar[1] * ff);
+    const wd = (G.wind && G.wind.get(Math.floor(G.x) + ',' + Math.floor(G.y))) || [0, 0], wf = P.WIND_ACC * (B.wind == null ? 1 : B.wind) / B.acc;   // 風（71面から）も 打ち消す
+    let a = cl(kp * (tx - G.x) - kd * G.vx - ar[0] * ff - wd[0] * wf), b = cl(kp * (ty - G.y) - kd * G.vy - ar[1] * ff - wd[1] * wf);
     if (tile() === '~') { // すべる床（51面から）：止まれる速さを 見こして 傾ける（かたむきの効きが 小さいので）
       const g = B.acc * P.ICE_GRIP * (B.slip || 1);
       const want = (d) => Math.sign(d) * Math.min(B.vmax, Math.sqrt(2 * g * 0.7 * Math.abs(d)));
@@ -220,11 +234,17 @@ BOT_JS = r"""(([si, wps, maxT, ball, look]) => {
   function policy(st, hold) {
     for (let guard = 0; guard < 50; guard++) {
       const w = wps[Math.min(st.wi, wps.length - 1)];
-      if (hold && st.wi > 0 && w.k !== 'land') { const h = wps[st.wi - 1]; return aim(h.x, h.y); }
+      if (hold && st.wi > 0 && w.k !== 'land') { const h = wps[st.wi - 1]; return h.k === 'wout' ? aim(G.x, G.y) : aim(h.x, h.y); }   // ワープの出口へは もどらない（もどると また ワープ）
+      if (w.k === 'warp') { // ワープ（71面から）：穴の まん中へ。ペアの穴に 出たら つぎへ
+        const o = wps[st.wi + 1];
+        if (Math.hypot(o.x - G.x, o.y - G.y) < 0.35) { st.wi += 2; continue; }
+        return aim(w.x, w.y);
+      }
       if (w.k === 'jump') { // 穴の手前：着地点へ向かって走り、0.3 マス過ぎたら タップ
         const nx = wps[st.wi + 1], ux = Math.sign(Math.round(nx.x - w.x)), uy = Math.sign(Math.round(nx.y - w.y));
         const along = (G.x - w.x) * ux + (G.y - w.y) * uy;
         if (along > (st.wi > 0 && wps[st.wi - 1].k === 'brun' ? 0.45 : 0.3) && G.air <= 0) { M.jump(); st.jumps++; st.wi++; }   // 大ジャンプは ふみきりの はしで
+        if (st.wi > 0 && wps[st.wi - 1].k === 'brun') return aim(nx.x, nx.y, 6, 0.3, true);   // 大ジャンプ：ふみきりまで 速さを 落とさない
         return aim(nx.x, nx.y);
       }
       if (w.k === 'brun') { // 大ジャンプの助走：止まらずに 着地点へ 向かって 走る
@@ -296,10 +316,10 @@ BOT_JS = r"""(([si, wps, maxT, ball, look]) => {
 })"""
 
 
-async def run_stage(pg, i, st, ball):
+async def run_stage(pg, i, st, ball, nojump=False):
     """1つの面を 1つの玉で 自動クリア。31面からは 先読みあり・木の玉は 矢印を 横へ 長く 進まない"""
     hard = st["no"] > 30
-    pl = plan(st["map"], ball, strict_arrow=hard and ball == "wood", ice_world=st["no"] > 50)
+    pl = plan(st["map"], ball, strict_arrow=hard and ball == "wood", ice_world=st["no"] > 50, nojump=nojump)
     if not pl: return None
     wps = waypoints(st["map"], pl)
     r = await pg.evaluate(BOT_JS, [i, wps, 180, ball, hard])
@@ -341,23 +361,33 @@ async def main():
         for i, st in enumerate(stages):
             balls = ["wood"] if st["no"] <= 30 else ball_try(st["no"])
             res = {}
+            nj = {}   # 71面から：ジャンプなしの 自動クリア（ジャンプの近道が 大きく 得に なっていないかを 見る）
             for ball in balls:
                 r = await run_stage(pg, i, st, ball)
+                if st["no"] > 70:
+                    rn = await run_stage(pg, i, st, ball, nojump=True)
+                    if rn and rn["good"]: nj[ball] = rn["time"]
+                    if not (r and r["good"]) and rn and rn["good"]: r = rn   # ジャンプなしなら 解ける玉も 記録
                 res[ball] = r
             good = {b: r for b, r in res.items() if r and r["good"]}
             best = min(good.values(), key=lambda r: r["time"]) if good else None
             if not good: fails.append(f"{st['no']}: {res}")
-            rows.append((st["no"], st["name"], best["time"] if best else None, good, st["target"]))
+            rows.append((st["no"], st["name"], best["time"] if best else None, good, st["target"], min(nj.values()) if nj else None))
             desc = "  ".join(f"{b}:{'○' if r and r['good'] else '×'}{(r['time'] if r else '道なし')}" + ("" if not r or r['good'] else f"(落{r['falls']} 穴{r['taken']}/{r['holes']} wi{r['wi']}/{r['nw']} {r['pos']})") for b, r in res.items())
             print(f"  {st['no']:2d} {st['name']}: {'クリア' if good else 'だめ'} 目標{st['target']}  {desc}", flush=True)
+            if st["no"] > 70: print(f"     ジャンプなし: {nj or '解けない'}", flush=True)
         await pg.evaluate("[30,50,60].forEach(n=>delete __meiro.save.stages[n])")
         ok("A1 全部の面を 自動操作でクリア（落ちずに・点数の穴 全部。31面からは 使える玉の どれか1つで）", not fails, fails[:5])
         with open(os.path.join(SHOTS, "stages.tsv"), "w") as f:
-            f.write("面\t名前\t自動クリア秒(いちばん速い玉)\t×1.6\t目標\t解けた玉(秒)\n")
-            for no, nm, t, good, tg in rows:
-                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\t{' '.join(f'{b}:{r['time']}' for b, r in good.items())}\n")
-        off = [(no, t, tg) for no, nm, t, g, tg in rows if t and not (1.4 <= tg / t <= 2.0)]
+            f.write("面\t名前\t自動クリア秒(いちばん速い玉)\t×1.6\t目標\t解けた玉(秒)\tジャンプなし(秒・71面から)\n")
+            for no, nm, t, good, tg, tn in rows:
+                f.write(f"{no}\t{nm}\t{t}\t{round(t * 1.6) if t else ''}\t{tg}\t{' '.join(f'{b}:{r['time']}' for b, r in good.items())}\t{tn if tn else ('解けない' if no > 70 else '')}\n")
+        off = [(no, t, tg) for no, nm, t, g, tg, tn in rows if t and not (1.4 <= tg / t <= 2.0)]
         ok("A2 目標タイム ＝ 自動クリア ×1.4〜2.0（仮置き）", not off, off[:6])
+        # A7 ジャンプの近道（オーナー 12/10）：71面から ジャンプが主役の面（jumpMain）でなければ ジャンプありが ジャンプなしより 20% 以上 速くない
+        jm = {st["no"] for st in stages if st.get("jumpMain")}
+        big = [(no, t, tn) for no, nm, t, g, tg, tn in rows if no > 70 and no not in jm and t and tn and t < tn * 0.8]
+        ok(f"A7 71面から ジャンプの近道が 20% 以上 速いのは ジャンプが主役の面だけ（主役：{sorted(jm)}）", not big, big[:6])
 
         # A5 一方通行・スイッチ扉（作った小さな面で）
         a5 = await pg.evaluate(r"""(()=>{const M=__meiro,G=M.G,P=M.P;const out={};
