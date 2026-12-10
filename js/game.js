@@ -1067,6 +1067,8 @@
     if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut' && G.phase !== 'fall') return;
     // まっすぐの基準を とっている途中で 止めた → つづけるときに とりなおす（止めている間の 持ち方を 使わない）
     if (!on && G.paused && G.phase === 'ready' && orient.ok) { orient.calibrate(P.CAL_MS); G.anim = 0; toast('そのまま持っていてね', P.CAL_MS + 200); }
+    // 「傾けで遊ぶ」の 許可を まだ 答えていない（iOS）：つづけても 止めたまま（許可の 画面に もどる）
+    if (!on && !$('ovPermit').hidden) { overlay('ovPause', false); return; }
     G.paused = on; overlay('ovPause', on);
   }
   let settingsBack = null;
@@ -1115,7 +1117,7 @@
   $('btnRetry').addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'fall' || G.phase === 'ready' || G.phase === 'tut') { G.paused = false; overlay('ovPause', false); resetBall(true); } });
   $('btnPause').addEventListener('click', () => togglePause(!G.paused));
   $('btnResume').addEventListener('click', () => togglePause(false));
-  $('btnPauseRetry').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; resetBall(true); });
+  $('btnPauseRetry').addEventListener('click', () => { overlay('ovPause', false); G.paused = !$('ovPermit').hidden; resetBall(true); });
   // ここを まっすぐにする（押した瞬間の持ち方を基準に）
   $('btnLevel').addEventListener('click', () => { if (orient.setNow()) toast('ここを まっすぐに しました', 900); });
   $('btnPauseLevel').addEventListener('click', () => {
@@ -1124,7 +1126,7 @@
     setTimeout(() => { b.textContent = 'ここを まっすぐにする'; }, 1200);
   });
   $('btnPauseSettings').addEventListener('click', () => { overlay('ovPause', false); openSettings(() => overlay('ovPause', true)); });
-  $('btnPauseSelect').addEventListener('click', () => { overlay('ovPause', false); G.paused = false; G.phase = 'idle'; renderSelect(); show('scrSelect'); });
+  $('btnPauseSelect').addEventListener('click', () => { overlay('ovPause', false); overlay('ovPermit', false); G.paused = false; G.phase = 'idle'; renderSelect(); show('scrSelect'); });
   $('btnNext').addEventListener('click', () => choose(G.si + 1));
   $('btnBallBack').addEventListener('click', () => overlay('ovBall', false));
   $('btnNbTry').addEventListener('click', () => {

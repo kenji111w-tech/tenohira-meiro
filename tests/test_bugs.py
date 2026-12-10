@@ -9,6 +9,7 @@
   X7 タイトルから 面えらびへ：いちばん先の 開いている面（80面まで クリア → 81面）が 見える（1面だけの ときは 上のまま）
   X8 PC：クリア画面で ボタンに フォーカスが あるとき スペースで 押せる（スペースを ジャンプに とられない）
   X9 全部の面・全部の玉で しばらく でたらめに 動かして 落ちる → もどったとき 仕かけ（くずれる床・扉・点数の穴・動く床・ワープ・バネ・タイム・点）が はじめと 同じ
+  X10 iOS（傾きの 許可が いる）：許可の 画面の 間に 画面を はなれて もどり「つづける」→ 許可の 画面のまま 止まっている（タイムが 進まない）。面えらびへ もどると 許可の 画面は 消える
   X3 壁を すりぬけない：全部の面・使える玉で でたらめに 傾けて／ジャンプして（穴なしにして 速いまま 壁に当てる）壁に めりこまない・箱の外へ出ない・数が こわれない
   全体 ページのエラー 0
 """
@@ -202,6 +203,24 @@ async def main():
             const s1=snap(); if(s1!==s0) bad.push([st.no,b,s0,s1]); }); });
           return bad;})()""")
         ok("X9 落ちて もどると 仕かけが はじめと 同じ（全部の面・玉）", not diff, diff[:2])
+        allerrs += errs
+        await ctx.close()
+
+        # X10 許可の 画面と ひとやすみ
+        ctx = await br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        await ctx.add_init_script(ONCE(NO_TUT) + ";DeviceOrientationEvent.requestPermission=()=>new Promise(()=>{});")
+        pg = await ctx.new_page(); errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto(URL); await pg.click("#btnStart"); await pg.click("[data-stage='1']"); await pg.wait_for_timeout(200)
+        pv = await pg.is_visible("#ovPermit")
+        await pg.evaluate("Object.defineProperty(document,'hidden',{get:()=>true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))")
+        await pg.evaluate("Object.defineProperty(document,'hidden',{get:()=>false,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))")
+        await pg.click("#btnResume"); await pg.wait_for_timeout(800)
+        st = await pg.evaluate("({permit: !document.getElementById('ovPermit').hidden, paused: __meiro.G.paused, t: __meiro.G.time})")
+        await pg.evaluate("Object.defineProperty(document,'hidden',{get:()=>true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))")
+        await pg.click("#btnPauseSelect"); await pg.wait_for_timeout(100)
+        gone = not await pg.is_visible("#ovPermit")
+        ok("X10 許可の 画面の 間は「つづける」でも 止まったまま・面えらびで 消える", pv and st == {"permit": True, "paused": True, "t": 0} and gone and not errs, (pv, st, gone, errs[:2]))
         allerrs += errs
         await ctx.close()
 
