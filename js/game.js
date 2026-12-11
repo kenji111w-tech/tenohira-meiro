@@ -164,7 +164,7 @@
     x: 0, y: 0, vx: 0, vy: 0, air: 0, z: 0,
     phase: 'idle', // idle / play / fall / goalin / clear
     paused: false, time: 0, pts: 0, anim: 0, falls: 0,
-    tiltX: 0, tiltY: 0,
+    tiltX: 0, tiltY: 0, sTiltX: 0, sTiltY: 0, // tilt＝盤の 向き・sTilt＝画面の 向き
     lookX: 0, lookY: 0, blinkT: 2,
     tut: null, tutPending: null,   // 操作の説明（phase 'tut' の間 玉は動かずタイムも止まる）
     bubbleT: 0, bubbleLife: false, // 穴の前の吹き出し（残り秒・この1回で もう出したか）
@@ -268,8 +268,8 @@
     closeTut();
     G.tutPending = G.stage.tut && !tutSeen[G.stage.tut] ? G.stage.tut : null;
     if (settings.ctl === 'tilt') orient.begin();
-    layout(); resetBall(true);
     $('playHint').textContent = (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
+    layout(); resetBall(true); // 横向きでは ひとことの 長さで 盤の 置き場所が かわるので 先に 入れる
     if (G.phase !== 'ready' && !G.tutPending) toast(practice ? G.stage.name : G.stage.no + '．' + G.stage.name, 1200);
   }
 
@@ -903,36 +903,97 @@
       if (kx || ky || Math.abs(keyTilt.x) > 0.01 || Math.abs(keyTilt.y) > 0.01) { tx = keyTilt.x; ty = keyTilt.y; }
       else if (settings.ctl === 'tilt') { const o = orient.read(); if (o) { tx = o.x; ty = o.y; } }
     }
-    G.tiltX = tx; G.tiltY = ty;
+    // ここまでは 画面の上での 向き（右・下が ＋）。盤を 回して かいているときは 盤の 向きに なおす（物理は 盤の 座標のまま）
+    G.sTiltX = tx; G.sTiltY = ty;
+    const [bx, by] = vecBoard(tx, ty);
+    G.tiltX = bx; G.tiltY = by;
   }
 
   // ---- 描画 ----
   const cv = $('cv'), ctx = cv.getContext('2d');
   const boardCv = document.createElement('canvas'), bctx = boardCv.getContext('2d');
   let lay = null, dpr = 1;
+  // 盤の 向き（ver 1.1）：横向きでは 盤を 90° 回して 横長に かく。盤は 本体に くっついている（自動回転を 切ったときと 同じ見え方）：
+  //   画面 90°（本体を 左へ 回した＝本体の上が 画面の左）→ 盤も 左へ 回す（ゴール側が 左）。270°（本体の上が 右）→ 右へ（ゴール側が 右）。
+  //   ほかの 横長（PC の 窓など 0°）は 左へ。物理（地図の座標）は そのままで、かくときと 入力だけ 変える。
+  //   rot：0＝そのまま／1＝左へ 回す（盤の上 → 画面の左）／-1＝右へ 回す（盤の上 → 画面の右）
+  const boardRot = () => (isLand() ? (screenAngle() === 270 ? -1 : 1) : 0);
+  // 盤の座標（px）→ 画面（px）の 行列 [a, b, c, d, e, f]（X = a x + c y + e, Y = b x + d y + f）
+  const rotMat = (rot, sw, sh) => (rot === 1 ? [0, -1, 1, 0, 0, sh] : rot === -1 ? [0, 1, -1, 0, sw, 0] : [1, 0, 0, 1, 0, 0]);
+  const toScr = (x, y) => { const m = lay.m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; };
+  const vecScr = (x, y) => { const m = lay ? lay.m : [1, 0, 0, 1]; return [m[0] * x + m[2] * y, m[1] * x + m[3] * y]; };
+  const vecBoard = (X, Y) => { const m = lay ? lay.m : [1, 0, 0, 1]; return [m[0] * X + m[1] * Y, m[2] * X + m[3] * Y]; };
+  const HINT_FONT = 12, HINT_LH = 17;
+  let measureCtx = null;
+  // ひとことを 幅 width に 入れたときの 行の数
+  function hintLines(text, width) {
+    if (!text) return 0;
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    measureCtx.font = `${HINT_FONT}px ${getComputedStyle(document.body).fontFamily}`;
+    let n = 1, cur = 0;
+    for (const ch of text) { const cw = measureCtx.measureText(ch).width; if (cur + cw > width) { n++; cur = cw; } else cur += cw; }
+    return n + 1; // ことばの 切れ目で 折り返すぶん 1行 よけいに みる
+  }
   function layout() {
     if (!G.stage) return;
-    const wrap = $('stageWrap'); const w = wrap.clientWidth, h = wrap.clientHeight;
+    const wrap = $('stageWrap'), hint = $('playHint');
+    const rot = boardRot();
+    hint.removeAttribute('style');
+    const sw = wrap.clientWidth, sh = wrap.clientHeight;
     dpr = Math.min(3, window.devicePixelRatio || 1);
-    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-    const ts = Math.floor(Math.min(w / (G.cols + 1.3), h / (G.rows + 1.3)));
+    cv.width = Math.round(sw * dpr); cv.height = Math.round(sh * dpr);
+    // 画面の上での 盤の 大きさ（マスの数。回すと 列と行が 入れかわる）
+    const nx = rot ? G.rows : G.cols, ny = rot ? G.cols : G.rows;
+    let ts = Math.floor(Math.min(sw / (nx + 1.3), sh / (ny + 1.3)));
+    let area = { l: 0, t: 0, w: sw, h: sh };
+    if (rot) {
+      // 横向き：盤を いちばん大きく。ひとこと（面の名前）は 盤の 右か 下の あまりに（入らなければ 盤を 少し 小さく）
+      const text = hint.textContent, ts0 = ts, wl = wrap.offsetLeft, wt = wrap.offsetTop;
+      let put = null;
+      for (let t = ts0; t >= Math.floor(ts0 * 0.75) && !put; t--) {
+        ts = t;
+        const bw = Math.ceil((nx + 1.3) * t), bh = Math.ceil((ny + 1.3) * t);
+        const rw = Math.min(200, sw - bw), rb = sh - bh;
+        if (rw >= 72 && hintLines(text, rw - 14) * HINT_LH <= sh - 8) {
+          area = { l: 0, t: 0, w: sw - rw, h: sh }; put = [sw - rw, 0, rw, sh, 'right'];
+          break;
+        }
+        const hw = Math.min(sw, 640), nl = hintLines(text, hw - 16), hh = nl * HINT_LH + 4;
+        if (hh <= rb) { area = { l: 0, t: 0, w: sw, h: sh - hh }; put = [Math.round((sw - hw) / 2), sh - hh, hw, hh, 'bottom']; }
+      }
+      if (put) {
+        Object.assign(hint.style, { left: (put[0] + wl) + 'px', top: (put[1] + wt) + 'px', width: put[2] + 'px', height: put[3] + 'px' });
+        hint.dataset.at = put[4];
+      } else { ts = ts0; hint.dataset.at = 'none'; }
+    } else delete hint.dataset.at;
     const fw = ts * 0.6;
-    lay = { ts, fw, cols: G.cols, rows: G.rows, ox: Math.round((w - G.cols * ts) / 2), oy: Math.round((h - G.rows * ts) / 2), w, h };
+    // 画面の上での 盤（わくを のぞく）の 位置
+    const bwS = nx * ts, bhS = ny * ts;
+    const left = Math.round(area.l + (area.w - bwS) / 2), top = Math.round(area.t + (area.h - bhS) / 2);
+    let ox = left, oy = top, w = sw, h = sh;
+    if (rot === 1) { w = sh; h = sw; oy = left; ox = sh - top - G.cols * ts; }
+    if (rot === -1) { w = sh; h = sw; ox = top; oy = sw - left - G.rows * ts; }
+    lay = { ts, fw, cols: G.cols, rows: G.rows, ox, oy, w, h, rot, sw, sh, m: rotMat(rot, sw, sh),
+      board: { l: left, t: top, w: bwS, h: bhS } };
     boardCv.width = cv.width; boardCv.height = cv.height;
-    bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.clearRect(0, 0, w, h);
+    const m = lay.m;
+    bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.clearRect(0, 0, boardCv.width, boardCv.height);
+    bctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
     LOOK.drawBoard(bctx, G.stage, lay, L);
   }
   // ---- 横向き（ver 1.0）：横長で 高さ 540 まで＝スマホの 横向き ----
   // 遊ぶ画面（ゲーム中・ひとやすみ・クリア）は 横向きの レイアウト（css の .land）。ホーム・面えらび・設定・玉えらびは 縦向きのまま → 案内
   const isLand = () => window.innerWidth > window.innerHeight && window.innerHeight <= 540;
-  let wasLand = null;
+  let wasLand = null, wasRot = null;
   function orientUI() {
     const land = isLand();
     document.documentElement.classList.toggle('land', land);
     const portraitOnly = $('scrPlay').hidden || ['ovSettings', 'ovBall', 'ovNewBall'].some((id) => !$(id).hidden);
     $('ovRotate').hidden = !(land && orient.hasTouch() && portraitOnly);
-    if (wasLand !== null && land !== wasLand && orient.hasTouch()) rotated();
-    wasLand = land;
+    // 縦↔横 のほか、横のまま 反対の 横向きへ（90°↔270°）回ったときも 盤が 回るので ひとやすみ
+    const rot = boardRot();
+    if (wasLand !== null && (land !== wasLand || rot !== wasRot) && orient.hasTouch()) rotated();
+    wasLand = land; wasRot = rot;
   }
   // 遊んでいる途中に 画面が 回った（傾けすぎて 自動回転）→ ひとやすみ。つづけるときに「そのまま 持っていてね」で 基準を とり直す
   function rotated() {
@@ -948,26 +1009,32 @@
 
   function draw(t) {
     if (!lay) return;
-    const { ts, ox, oy, w, h } = lay;
+    const { ts, ox, oy } = lay, m = lay.m;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.drawImage(boardCv, 0, 0);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (G.goal) LOOK.drawGoal(ctx, ox + G.goal.x * ts, oy + G.goal.y * ts, ts, t / 1000, L);
-    G.holes.forEach((hh) => LOOK.drawScoreHole(ctx, ox + hh.x * ts, oy + hh.y * ts, ts, hh.pts, hh.taken, L));
-    G.switches.forEach((k) => LOOK.drawSwitch(ctx, ox + k.x * ts, oy + k.y * ts, ts, G.doorsOpen, L));
+    // 盤の上の もの：盤の 座標で かく（横向きでは 行列で 90° 回る）
+    ctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
+    // 向きの ない もの（ゴールの旗・点数・ワープの文字・磁石・スイッチ）は 画面の上で まっすぐ 立つように 回し もどす
+    const up = (x, y, fn) => { if (!lay.rot) return fn(); ctx.save(); ctx.translate(x, y); ctx.rotate(lay.rot * Math.PI / 2); ctx.translate(-x, -y); fn(); ctx.restore(); };
+    if (G.goal) { const gx = ox + G.goal.x * ts, gy = oy + G.goal.y * ts; up(gx, gy, () => LOOK.drawGoal(ctx, gx, gy, ts, t / 1000, L)); }
+    G.holes.forEach((hh) => { const x = ox + hh.x * ts, y = oy + hh.y * ts; up(x, y, () => LOOK.drawScoreHole(ctx, x, y, ts, hh.pts, hh.taken, L)); });
+    G.switches.forEach((k) => { const x = ox + k.x * ts, y = oy + k.y * ts; up(x, y, () => LOOK.drawSwitch(ctx, x, y, ts, G.doorsOpen, L)); });
     G.doors.forEach((d) => LOOK.drawDoor(ctx, ox + d.c * ts, oy + d.r * ts, ts, G.doorsOpen, L));
     // 仕かけ
     const ts1 = t / 1000;
     G.traps.forEach((tr) => { const ph = trapPhase(tr); LOOK.drawTrap(ctx, ox + tr.x * ts, oy + tr.y * ts, ts, trapOpen(tr) ? 1 : ph >= P.TRAP_T - P.TRAP_OPEN - P.TRAP_WARN ? 0.5 : 0, ts1, L); });
-    G.warps.forEach((w) => LOOK.drawWarp(ctx, ox + w.x * ts, oy + w.y * ts, ts, ts1, w.id));
-    G.magnets.forEach((m) => LOOK.drawMagnet(ctx, ox + m.x * ts, oy + m.y * ts, ts, m.pull, G.ball.magnet, ts1));
+    G.warps.forEach((w) => { const x = ox + w.x * ts, y = oy + w.y * ts; up(x, y, () => LOOK.drawWarp(ctx, x, y, ts, ts1, w.id)); });
+    G.magnets.forEach((mg) => { const x = ox + mg.x * ts, y = oy + mg.y * ts; up(x, y, () => LOOK.drawMagnet(ctx, x, y, ts, mg.pull, G.ball.magnet, ts1)); });
     if (G.pistons.length) { const [ext] = pistonExt(G.time); G.pistons.forEach((pp) => LOOK.drawPiston(ctx, ox + pp.c * ts, oy + pp.r * ts, ts, pp.d, ext, L)); }
     G.blowers.forEach((bw) => LOOK.drawWind(ctx, ox, oy, ts, bw, ts1));
     G.fans.forEach((f) => LOOK.drawFan(ctx, ox + f.x * ts, oy + f.y * ts, ts, fanAngle(f), f.arms, P.FAN_L, L));
     G.crumbles.forEach((k) => LOOK.drawCrumble(ctx, ox + k.c * ts, oy + k.r * ts, ts, k.state, k.t / P.CRUMBLE_T, ts1, L));
     G.plats.forEach((pl) => { const q = platAt(pl, G.time); LOOK.drawPlat(ctx, ox + (q.x - 0.5) * ts, oy + (q.y - 0.5) * ts, ts, L); });
-    // 玉
-    let r = P.R * ts, bx = ox + G.x * ts, by = oy + G.y * ts, scale = 1, mood = 'normal';
+    // ここから 画面の 座標（玉・影・暗やみ・吹き出し・なぞる目じるし）。玉の顔と 文字は 回さない
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const { sw: w, sh: h } = lay;
+    let r = P.R * ts, scale = 1, mood = 'normal';
+    let [bx, by] = toScr(ox + G.x * ts, oy + G.y * ts);
     if (G.phase === 'fall') { scale = G.fallKind === 'magnet' ? 1 : Math.max(0, 1 - G.anim / 0.45); mood = 'fall'; }
     if (G.phase === 'goalin' || G.phase === 'clear') { scale = Math.max(0.55, 1 - G.anim * 0.6); mood = 'happy'; }
     if (G.air > 0) mood = 'jump';
@@ -975,13 +1042,14 @@
     // 影
     if (scale > 0) {
       ctx.fillStyle = 'rgba(30,15,5,' + (0.3 - G.z * 0.25) + ')';
-      ctx.beginPath(); ctx.ellipse(bx + r * 0.25 - G.tiltX * r * 0.2, by + r * 0.35 - G.tiltY * r * 0.2, r * scale * (1 - G.z * 0.3), r * 0.8 * scale * (1 - G.z * 0.3), 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(bx + r * 0.25 - G.sTiltX * r * 0.2, by + r * 0.35 - G.sTiltY * r * 0.2, r * scale * (1 - G.z * 0.3), r * 0.8 * scale * (1 - G.z * 0.3), 0, 0, 7); ctx.fill();
       const sp = Math.hypot(G.vx, G.vy);
       const tl = sp > 0.3 ? 1 : sp / 0.3;
       G.lookX += ((sp > 0.05 ? G.vx / sp : 0) * tl - G.lookX) * 0.15;
       G.lookY += ((sp > 0.05 ? G.vy / sp : 0) * tl - G.lookY) * 0.15;
       G.blinkT -= 1 / 60; const blink = G.blinkT < 0.12; if (G.blinkT < 0) G.blinkT = 2 + Math.random() * 3;
-      LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx: G.lookX, ly: G.lookY, mood, blink, ball: G.ball });
+      const [lx, ly] = vecScr(G.lookX, G.lookY); // 見ている向き（盤の 向き → 画面の 向き）
+      LOOK.drawChara(ctx, bx, by - lift, r * scale * (1 + G.z * 0.35), L, { lx, ly, mood, blink, ball: G.ball });
     }
     // 暗やみ：玉のまわり DARK_R マスだけ 見える（最初の DARK_SHOW 秒は 全体＝ゴールの位置が わかる）
     const dk = darkness();
@@ -999,7 +1067,7 @@
       ctx.strokeStyle = 'rgba(80,50,30,.35)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(sx, sy, P.DRAG_PX / settings.sens, 0, 7); ctx.stroke();
       ctx.fillStyle = 'rgba(80,50,30,.35)';
-      ctx.beginPath(); ctx.arc(sx + G.tiltX * P.DRAG_PX / settings.sens, sy + G.tiltY * P.DRAG_PX / settings.sens, 10, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + G.sTiltX * P.DRAG_PX / settings.sens, sy + G.sTiltY * P.DRAG_PX / settings.sens, 10, 0, 7); ctx.fill();
     }
   }
 
@@ -1013,7 +1081,7 @@
     ctx.save(); ctx.globalAlpha = a;
     ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(text).width + 20, h = 30;
-    const bx = Math.max(4, Math.min(lay.w - w - 4, x - w / 2)), by = Math.max(4, y - h - 8);
+    const bx = Math.max(4, Math.min(lay.sw - w - 4, x - w / 2)), by = Math.max(4, y - h - 8);
     ctx.fillStyle = '#fffdf3'; ctx.strokeStyle = '#e0531f'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(bx + 10, by); ctx.arcTo(bx + w, by, bx + w, by + h, 10); ctx.arcTo(bx + w, by + h, bx, by + h, 10);
     const tx = Math.max(bx + 14, Math.min(bx + w - 14, x));

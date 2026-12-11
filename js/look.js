@@ -164,12 +164,19 @@
     const map = stage.map;
     const isWall = (c, r) => r < 0 || c < 0 || r >= rows || c >= cols || map[r][c] === '#';
     // 文字は床の上に（下・上・左・右の順でさがす）
+    // 横向きで 盤を 回して かくとき（lay.rot：1＝左へ・-1＝右へ）は 文字を 画面の上で まっすぐに し、画面の 下・上・左・右の順で さがす
+    const rot = lay.rot || 0;
     const labelPos = (c, r) => {
-      for (const [dc, dr] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+      const dirs = rot === 1 ? [[-1, 0], [1, 0], [0, 1], [0, -1]] : rot === -1 ? [[1, 0], [-1, 0], [0, -1], [0, 1]] : [[0, 1], [0, -1], [-1, 0], [1, 0]];
+      for (const [dc, dr] of dirs) {
         const cc = c + dc, rr = r + dr;
-        if (!isWall(cc, rr) && map[rr][cc] === '.') return [dc * 0.75, dr * 0.66];
+        if (!isWall(cc, rr) && map[rr][cc] === '.') return rot ? [dc * 0.66, dr * 0.75] : [dc * 0.75, dr * 0.66];
       }
-      return [0, 0.62];
+      return rot ? [-rot * 0.62, 0] : [0, 0.62];
+    };
+    const upText = (text, x, y) => {
+      if (!rot) { ctx.fillText(text, x, y); return; }
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot * Math.PI / 2); ctx.fillText(text, 0, 0); ctx.restore();
     };
     // 印刷の文字と線
     ctx.fillStyle = L.ink; ctx.strokeStyle = L.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -178,7 +185,7 @@
       if (ch === 'S') {
         ctx.globalAlpha = 0.55; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.arc(cx, cy, ts * 0.38, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = `bold ${Math.round(ts * 0.2)}px sans-serif`; const lp = labelPos(c, r); ctx.fillText('スタート', cx + lp[0] * ts, cy + lp[1] * ts);
+        ctx.font = `bold ${Math.round(ts * 0.2)}px sans-serif`; const lp = labelPos(c, r); upText('スタート', cx + lp[0] * ts, cy + lp[1] * ts);
         ctx.globalAlpha = 1;
       }
     }
@@ -238,7 +245,7 @@
       ctx.strokeStyle = '#eef2f5'; ctx.lineWidth = Math.max(1.5, ts * 0.07); ctx.lineJoin = 'round';
       ctx.beginPath(); for (let k = 0; k <= 6; k++) { const xx = cx - ts * 0.22 + k * ts * 0.0733, yy = cy + (k % 2 ? -1 : 1) * ts * 0.13; k ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); } ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(ts * 0.16)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('▲', cx, cy - ts * 0.26);
+      if (rot) upText('▲', cx + rot * ts * 0.26, cy); else ctx.fillText('▲', cx, cy - ts * 0.26);
     }
     // 動く床の道（= と L）：下が穴の みぞ＋レール
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -298,7 +305,7 @@
       if (ch === 'G') {
         // ゴールの穴そのものは 光らせるので 毎回 drawGoal でかく（ここは文字だけ）
         ctx.fillStyle = L.ink; ctx.globalAlpha = 0.75; ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
-        const lp = labelPos(c, r); ctx.fillText('ゴール', cx + lp[0] * ts, cy + lp[1] * ts); ctx.globalAlpha = 1;
+        const lp = labelPos(c, r); upText('ゴール', cx + lp[0] * ts, cy + lp[1] * ts); ctx.globalAlpha = 1;
       }
     }
   }

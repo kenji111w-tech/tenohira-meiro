@@ -191,16 +191,20 @@ h2 { font-size: 20px; margin: 0; }
   padding: max(4px, env(safe-area-inset-top)) env(safe-area-inset-right) max(4px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
 .land #scrPlay .hud {
-  flex: 0 0 auto; width: 78px; flex-direction: column; justify-content: center; align-items: center;
-  gap: 6px; padding: 4px 4px 4px 8px;
+  flex: 0 0 auto; width: 66px; flex-direction: column; justify-content: center; align-items: center;
+  gap: 6px; padding: 4px 2px 4px 6px;
 }
 .land .hud-item { flex: 0 0 auto; align-items: center; width: 100%; }
 .land .hud-item span:last-child { font-size: 20px; }
 .land #stageWrap { flex: 1 1 auto; min-width: 0; }
+/* 盤を 90° 回して 横長に かく（ver 1.1）。ひとことは 盤の 右か 下の あまりに 置く（場所と 大きさは game.js の layout が 決める） */
 .land .play-hint {
-  flex: 0 0 auto; width: clamp(96px, 20vw, 190px); align-self: center;
-  padding: 4px 10px 4px 4px; text-align: left; line-height: 1.5;
+  position: absolute; display: flex; align-items: center; overflow: hidden;
+  font-size: 12px; line-height: 17px; text-align: left; min-height: 0; z-index: 1;
 }
+.land .play-hint[data-at=right] { padding: 4px 7px; }
+.land .play-hint[data-at=bottom] { padding: 2px 8px; justify-content: center; text-align: center; }
+.land .play-hint[data-at=none] { display: none; }
 .land .toast { top: 45%; }
 .land .overlay { padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .land .card { padding: 12px 16px; gap: 8px; }
