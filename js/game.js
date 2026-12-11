@@ -268,7 +268,8 @@
     closeTut();
     G.tutPending = G.stage.tut && !tutSeen[G.stage.tut] ? G.stage.tut : null;
     if (settings.ctl === 'tilt') orient.begin();
-    $('playHint').textContent = (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
+    G.hintRaw = (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
+    $('playHint').textContent = G.hintRaw; // 横向きでは layout が 方向の ことばを 入れかえて 入れなおす
     layout(); resetBall(true); // 横向きでは ひとことの 長さで 盤の 置き場所が かわるので 先に 入れる
     if (G.phase !== 'ready' && !G.tutPending) toast(practice ? G.stage.name : G.stage.no + '．' + G.stage.name, 1200);
   }
@@ -611,7 +612,7 @@
     let msg, sub;
     if (kind === 'ball') { // 玉を ためす場所：玉の絵と 特徴。ころがすと 始まる
       $('tutFig').innerHTML = ''; $('tutFig').appendChild(ballFig(G.ball, 110));
-      msg = G.ball.name + '：' + G.ball.lines[0]; sub = G.stage.hint + '。' + TUT_TEXT.move[mode][0].replace('\n', ' ');
+      msg = G.ball.name + '：' + G.ball.lines[0]; sub = hintDir(G.stage.hint, lay ? lay.rot : 0) + '。' + TUT_TEXT.move[mode][0].replace('\n', ' ');
     } else {
       $('tutFig').innerHTML = kind === 'jump' ? FIG.jump(mode === 'pc') : FIG[mode]();
       [msg, sub] = TUT_TEXT[kind][mode];
@@ -934,10 +935,33 @@
     for (const ch of text) { const cw = measureCtx.measureText(ch).width; if (cur + cw > width) { n++; cur = cw; } else cur += cw; }
     return n + 1; // ことばの 切れ目で 折り返すぶん 1行 よけいに みる
   }
+  // ---- ひとことの 方向の ことば（12/11 案B）：横向きで 盤が 回ったら 画面の上の 向きに 入れかえる ----
+  // rot 1（画面 90°・ゴール側が 左）：盤の 上→左・右→上・下→右・左→下／rot -1（270°）：上→右・右→下・下→左・左→上
+  // 方向で ない 語は そのまま：「橋の上」「氷の上へ」（の＋上＝〜の 上に のる）・「風上」「地下」「以上」（漢字の つづき）・
+  // 「上る」「上がる」（あとが 助詞で ない）・「上の段」。「左右」「上下」は 入れかわる（左右↔上下）。「右上」などは 両方 回して「左上」の 形に
+  const DIR_TURN = { 1: { 上: '左', 右: '上', 下: '右', 左: '下' }, '-1': { 上: '右', 右: '下', 下: '左', 左: '上' } };
+  const DIR_RE = /(右上|左上|右下|左下|上下|左右|上|下|左|右)(?=へ|から|の|は|に|で|が|も|を|側|、|。|・|）|\)|\s|$)/g;
+  function hintDir(text, rot) {
+    const T = DIR_TURN[rot];
+    if (!T || !text) return text || '';
+    return text.replace(DIR_RE, (w, _m, at, all) => {
+      const prev = all[at - 1] || '';
+      if (/[\u4e00-\u9fff々ァ-ヶー]/.test(prev)) return w; // 風上・地下・以上 など
+      if (w === '上' && prev === 'の') return w; // 橋の上・矢印の上で・氷の上へ（〜に のる）
+      if ((w === '上' || w === '下') && all.startsWith('の段', at + 1)) return w; // 上の段
+      if (w === '上下' || w === '左右') return w === '上下' ? '左右' : '上下';
+      if (w.length === 2) { // 右上 など：横（左・右）＋たて（上・下）の 順に
+        const a = T[w[0]], b = T[w[1]];
+        return /[左右]/.test(a) ? a + b : b + a;
+      }
+      return T[w];
+    });
+  }
   function layout() {
     if (!G.stage) return;
     const wrap = $('stageWrap'), hint = $('playHint');
     const rot = boardRot();
+    if (G.hintRaw != null) hint.textContent = hintDir(G.hintRaw, rot);
     hint.removeAttribute('style');
     const sw = wrap.clientWidth, sh = wrap.clientHeight;
     dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -995,12 +1019,19 @@
     if (wasLand !== null && (land !== wasLand || rot !== wasRot) && orient.hasTouch()) rotated();
     wasLand = land; wasRot = rot;
   }
-  // 遊んでいる途中に 画面が 回った（傾けすぎて 自動回転）→ ひとやすみ。つづけるときに「そのまま 持っていてね」で 基準を とり直す
+  // 遊んでいる途中に 画面が 回った（傾けすぎて 自動回転・90°↔270° の 持ちかえ）→ ひとやすみは 出さない（12/11 夕）。
+  // その場で 玉を 止め（速さ 0）・タイムを 止め、面の 始めと 同じ「そのまま 持っていてね」で 約1秒 基準を とり直して 自動で 再開。
+  // 落ちている途中なら もどるときに とる。説明（チュートリアル）中は その場で とる。止めている（ひとやすみ）ときは つづけるときに とる。
+  // なぞる操作の ときは とり直す ものが ないので 玉を 止めるだけ
   function rotated() {
     if ($('scrPlay').hidden || !G.stage) return;
     if (G.phase !== 'play' && G.phase !== 'ready' && G.phase !== 'tut' && G.phase !== 'fall') return;
-    G.rotRecal = true;
-    if (!G.paused) togglePause(true);
+    if (G.paused) { G.rotRecal = true; return; }
+    if (!tiltActive()) { if (G.phase === 'play') G.vx = G.vy = 0; return; }
+    if (G.phase === 'fall') { G.recalNext = true; return; }
+    G.vx = G.vy = 0;
+    if (G.phase === 'play' || G.phase === 'ready') { G.phase = 'ready'; G.anim = 0; }
+    orient.calibrate(P.CAL_MS); toast('そのまま持っていてね', P.CAL_MS + 200);
   }
   const relayout = () => { orientUI(); layout(); };
   window.addEventListener('resize', relayout);
@@ -1271,5 +1302,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, music: MUSIC, togglePause };
+  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
 })();

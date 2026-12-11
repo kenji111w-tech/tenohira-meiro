@@ -13,6 +13,9 @@
   V8 横向き（画面 0・90・270°）で 入力の 向き：傾き・なぞる・矢印キー・ジャンプで 玉が 画面の上で その向きへ 動く。水平器も 画面の 向き
   V9 横向き（90・270°）×全100面：かいても エラーなし・文字は 画面の上で まっすぐ・盤の 上（ゴール側）が 本体の 上の 側（90°＝左・270°＝右）
   V10 横向きのまま 反対の 横向きへ（90°↔270°）回る → 盤が 回り、ひとやすみ → 基準の とり直し
+  （12/11 夕 オーナー「回ったときに ひとやすみを 出さない」）V6・V10 は ひとやすみを 出さず、その場で 玉を 止め・タイムを 止め
+      「そのまま 持っていてね」で 約1秒 基準を とり直して 自動で 再開。V6b 落ちている途中は もどるときに。V6c 止めている間に 回ったら つづけるときに。V6d なぞる操作は 玉を 止めるだけ
+  V11 ひとことの 方向の ことば（案B）：横向き（90°・270°）では 盤の 向きに 合わせて 入れかえ（全部の面の 一覧と 合う・方向で ない 語は そのまま）。縦は そのまま。回ると 入れなおす
   全体 ページのエラー 0
 """
 import asyncio, os, sys
@@ -98,6 +101,42 @@ CARD = r"""
 # にせの 傾きセンサー（60回/秒）。__pose(beta, gamma) で 持ち方を かえる
 SENSOR = "try{DeviceOrientationEvent.requestPermission=undefined}catch(e){};window.__p={b:20,g:0};window.__pose=(b,g)=>{__p.b=b;__p.g=g;};setInterval(()=>{const e=new Event('deviceorientation');e.beta=__p.b;e.gamma=__p.g;e.alpha=0;window.dispatchEvent(e);},16);"
 STATE = "(()=>{const G=__meiro.G;return {phase:G.phase,paused:G.paused,x:G.x,y:G.y,t:+G.time.toFixed(3),sp:+Math.hypot(G.vx,G.vy).toFixed(3),ov:!document.getElementById('ovPause').hidden,toast:document.getElementById('toast').hidden?'':document.getElementById('toast').textContent};})()"
+
+
+# ひとことの 入れかえ（案B）：面の番号（玉を ためす 場所は 'p:iron' など）→ （縦, 90°, 270°）。方向の ことばが ある 面だけ（入れかわらない 面も 入れて 確かめる）
+HINT_ALL = r"""
+() => { const f = __meiro.hintDir, out = [];
+  MEIRO_STAGES.forEach((s) => { const t = s.name + '　' + s.hint; out.push({ no: String(s.no), r0: f(t, 0), r90: f(t, 1), r270: f(t, -1) }); });
+  MEIRO_BALLS.forEach((b) => { if (b.practice) { const t = b.practice.name + '　' + b.practice.hint; out.push({ no: 'p:' + b.id, r0: f(t, 0), r90: f(t, 1), r270: f(t, -1) }); } });
+  return out; }
+"""
+HINT_EXP = {
+    "5": ("ほそい橋　橋の上は まっすぐ。ゆっくりでいいよ", "ほそい橋　橋の上は まっすぐ。ゆっくりでいいよ", "ほそい橋　橋の上は まっすぐ。ゆっくりでいいよ"),
+    "6": ("はやめに 止まる　長い廊下は はやくなる。穴の手前で 早めに 反対へ かたむけよう", "はやめに 止まる　長い廊下は はやくなる。穴の手前で 早めに 反対へ かたむけよう", "はやめに 止まる　長い廊下は はやくなる。穴の手前で 早めに 反対へ かたむけよう"),
+    "8": ("まわり道　ゴールの穴は 上から。穴の間を そっと", "まわり道　ゴールの穴は 左から。穴の間を そっと", "まわり道　ゴールの穴は 右から。穴の間を そっと"),
+    "16": ("とおくのスイッチ　スイッチは 右上の奥。行き止まりの前で 反対に かたむけよう", "とおくのスイッチ　スイッチは 左上の奥。行き止まりの前で 反対に かたむけよう", "とおくのスイッチ　スイッチは 右下の奥。行き止まりの前で 反対に かたむけよう"),
+    "17": ("まわりこむ　スイッチを押したら 矢印の道で 上へ", "まわりこむ　スイッチを押したら 矢印の道で 左へ", "まわりこむ　スイッチを押したら 矢印の道で 右へ"),
+    "21": ("くだりの矢印　矢印の上で 上へ かたむけて ゆっくり。おりたら 穴の手前で 止まろう", "くだりの矢印　矢印の上で 左へ かたむけて ゆっくり。おりたら 穴の手前で 止まろう", "くだりの矢印　矢印の上で 右へ かたむけて ゆっくり。おりたら 穴の手前で 止まろう"),
+    "25": ("矢印の迷路　どの矢印に乗る？ 矢印の上では 反対に かたむけて ゆっくり。おされても 横へぬけられる", "矢印の迷路　どの矢印に乗る？ 矢印の上では 反対に かたむけて ゆっくり。おされても 横へぬけられる", "矢印の迷路　どの矢印に乗る？ 矢印の上では 反対に かたむけて ゆっくり。おされても 横へぬけられる"),
+    "26": ("スイッチは 下　矢印で 下のスイッチへ。もどりは 右の道", "スイッチは 右　矢印で 右のスイッチへ。もどりは 上の道", "スイッチは 左　矢印で 左のスイッチへ。もどりは 下の道"),
+    "27": ("橋の上の ジャンプ　ほそい橋の まん中で ジャンプ", "橋の上の ジャンプ　ほそい橋の まん中で ジャンプ", "橋の上の ジャンプ　ほそい橋の まん中で ジャンプ"),
+    "28": ("とおまわりの扉　下のスイッチ → 矢印 → 扉 → ゴール", "とおまわりの扉　右のスイッチ → 矢印 → 扉 → ゴール", "とおまわりの扉　左のスイッチ → 矢印 → 扉 → ゴール"),
+    "37": ("鉄の道・木の道　左は 矢印（木の玉は 押される）、右は 磁石（鉄球は 引かれる）。玉で 道を えらぼう", "鉄の道・木の道　下は 矢印（木の玉は 押される）、上は 磁石（鉄球は 引かれる）。玉で 道を えらぼう", "鉄の道・木の道　上は 矢印（木の玉は 押される）、下は 磁石（鉄球は 引かれる）。玉で 道を えらぼう"),
+    "43": ("矢印の 柱　矢印は 左の穴へ 押す。上で 止まって 曲がろう（鉄球なら 押されにくい）", "矢印の 柱　矢印は 下の穴へ 押す。左で 止まって 曲がろう（鉄球なら 押されにくい）", "矢印の 柱　矢印は 上の穴へ 押す。右で 止まって 曲がろう（鉄球なら 押されにくい）"),
+    "46": ("乗りつぎ　動く床を 2つ 乗りつごう。上の 矢印は 穴へ 押す", "乗りつぎ　動く床を 2つ 乗りつごう。左の 矢印は 穴へ 押す", "乗りつぎ　動く床を 2つ 乗りつごう。右の 矢印は 穴へ 押す"),
+    "48": ("磁石と ピストン　左は ピストン（タイミングが だいじ）、右は 磁石（鉄球は 引かれる）", "磁石と ピストン　下は ピストン（タイミングが だいじ）、上は 磁石（鉄球は 引かれる）", "磁石と ピストン　上は ピストン（タイミングが だいじ）、下は 磁石（鉄球は 引かれる）"),
+    "54": ("すべる床の 穴　矢印に 押されて すべる床へ。上で 止まって 左へ", "すべる床の 穴　矢印に 押されて すべる床へ。左で 止まって 下へ", "すべる床の 穴　矢印に 押されて すべる床へ。右で 止まって 上へ"),
+    "56": ("氷と 磁石　工場の 磁石が 氷の上に。鉄球は 引かれるよ", "氷と 磁石　工場の 磁石が 氷の上に。鉄球は 引かれるよ", "氷と 磁石　工場の 磁石が 氷の上に。鉄球は 引かれるよ"),
+    "59": ("矢印の 橋　左へ 押す 矢印の 橋。押されにくい 玉は？（バンパーにも 気をつけて）", "矢印の 橋　下へ 押す 矢印の 橋。押されにくい 玉は？（バンパーにも 気をつけて）", "矢印の 橋　上へ 押す 矢印の 橋。押されにくい 玉は？（バンパーにも 気をつけて）"),
+    "67": ("バネで 氷の上へ　バネで とんで すべる床に 着地。すぐ 止まれる 玉は？", "バネで 氷の上へ　バネで とんで すべる床に 着地。すぐ 止まれる 玉は？", "バネで 氷の上へ　バネで とんで すべる床に 着地。すぐ 止まれる 玉は？"),
+    "72": ("ワープの先は 橋　ワープを 出ると 左へ 押す 矢印の橋。押されにくい 玉は？", "ワープの先は 橋　ワープを 出ると 下へ 押す 矢印の橋。押されにくい 玉は？", "ワープの先は 橋　ワープを 出ると 上へ 押す 矢印の橋。押されにくい 玉は？"),
+    "79": ("開閉床と 風　開閉床の あいだは 風の中。風上の 点数は 軽い玉には むずかしい", "開閉床と 風　開閉床の あいだは 風の中。風上の 点数は 軽い玉には むずかしい", "開閉床と 風　開閉床の あいだは 風の中。風上の 点数は 軽い玉には むずかしい"),
+    "81": ("重力が 変わる床　むらさきの 床の上では かたむきが 反対に なる（穴は ないよ）", "重力が 変わる床　むらさきの 床の上では かたむきが 反対に なる（穴は ないよ）", "重力が 変わる床　むらさきの 床の上では かたむきが 反対に なる（穴は ないよ）"),
+    "93": ("鉄の 回廊　右へ・左へ 押す 矢印の 回廊と ピストン", "鉄の 回廊　上へ・下へ 押す 矢印の 回廊と ピストン", "鉄の 回廊　下へ・上へ 押す 矢印の 回廊と ピストン"),
+    "97": ("暗やみの 地下　暗やみに 磁石と 重力が 変わる床", "暗やみの 地下　暗やみに 磁石と 重力が 変わる床", "暗やみの 地下　暗やみに 磁石と 重力が 変わる床"),
+    "p:iron": ("ためしてみよう：鉄球　矢印の床を よこぎって 上へ。鉄球なら 押されにくい", "ためしてみよう：鉄球　矢印の床を よこぎって 左へ。鉄球なら 押されにくい", "ためしてみよう：鉄球　矢印の床を よこぎって 右へ。鉄球なら 押されにくい"),
+    "p:rubber": ("ためしてみよう：ゴムの玉　右の壁に ぶつけて はね返り、左上の ゴールへ", "ためしてみよう：ゴムの玉　上の壁に ぶつけて はね返り、左下の ゴールへ", "ためしてみよう：ゴムの玉　下の壁に ぶつけて はね返り、右上の ゴールへ"),
+}
 
 
 async def main():
@@ -197,32 +236,40 @@ async def main():
         await pg.wait_for_function("__meiro.G.phase==='play'", timeout=4000)
         await pg.evaluate("__pose(28,0)"); await pg.wait_for_timeout(500)   # 傾けて ころがす
         st0 = await pg.evaluate(STATE)
-        await pg.evaluate("__pose(55,30)")                                     # 傾けすぎて 自動回転
-        await pg.set_viewport_size({"width": 844, "height": 390}); await pg.wait_for_timeout(300)
+        await pg.evaluate("__pose(5,40)")                                      # 傾けすぎて 自動回転 → 横で 持ちなおす（前の 基準とは 大きく ちがう）
+        await pg.set_viewport_size({"width": 844, "height": 390}); await pg.wait_for_timeout(150)
         st1 = await pg.evaluate(STATE)
-        await pg.wait_for_timeout(400); st1b = await pg.evaluate(STATE)
-        await pg.evaluate("__pose(5,40)")                                      # 横で 持ちなおす（前の 基準とは 大きく ちがう）
-        await pg.click("#btnResume"); await pg.wait_for_timeout(150)
-        st2 = await pg.evaluate(STATE)
-        await pg.wait_for_timeout(700); st3 = await pg.evaluate(STATE)
+        await pg.wait_for_timeout(500); st2 = await pg.evaluate(STATE)
         await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000)
         await pg.wait_for_timeout(600); st4 = await pg.evaluate(STATE)
         await pg.screenshot(path=os.path.join(SHOTS, "v1-land-rotated.png"))
-        good = (st0["sp"] > 0.1 and st1["paused"] and st1["ov"] and st1b["t"] == st1["t"] and st1b["x"] == st1["x"]
-                and st2["phase"] == "ready" and "そのまま" in st2["toast"] and st2["sp"] == 0
-                and st3["phase"] == "ready" and abs(st3["x"] - st2["x"]) + abs(st3["y"] - st2["y"]) < 1e-6
-                and st4["phase"] == "play" and st4["sp"] < 0.05 and abs(st4["x"] - st2["x"]) + abs(st4["y"] - st2["y"]) < 0.02)
-        ok("V6 ゲーム中に 画面が 回る → ひとやすみ（止まる）→ つづける →「そのまま持っていてね」で 基準を とり直す（その間 玉は 動かない）→ 新しい持ち方で 玉は 止まったまま", good and not errs, (st0, st1, st2, st3, st4, errs[:2]))
-        # 落ちている 途中に 回った → もどるときに 基準を とる
+        good = (st0["sp"] > 0.1 and not st1["paused"] and not st1["ov"] and st1["phase"] == "ready" and st1["sp"] == 0 and "そのまま" in st1["toast"]
+                and st2["phase"] == "ready" and st2["t"] == st1["t"] and abs(st2["x"] - st1["x"]) + abs(st2["y"] - st1["y"]) < 1e-6
+                and st4["phase"] == "play" and not st4["paused"] and st4["t"] > st1["t"] and st4["sp"] < 0.05 and abs(st4["x"] - st1["x"]) + abs(st4["y"] - st1["y"]) < 0.02)
+        ok("V6 ゲーム中に 画面が 回る → ひとやすみは 出ない・その場で 玉が 止まり（速さ 0）タイムも 止まる →「そのまま持っていてね」で 基準を とり直す → 自動で 再開（新しい持ち方で 玉は 止まったまま）", good and not errs, (st0, st1, st2, st4, errs[:2]))
+        # 落ちている 途中に 回った → もどるときに 基準を とる（ひとやすみは 出ない）
         await pg.evaluate("(()=>{const G=__meiro.G; G.phase='fall'; G.fallAt={x:G.x,y:G.y}; G.anim=0;})()")
-        await pg.evaluate("__pose(40,0)")
+        await pg.evaluate("__pose(25,-5)")
         await pg.set_viewport_size({"width": 390, "height": 844}); await pg.wait_for_timeout(200)
         p1 = await pg.evaluate(STATE)
-        await pg.evaluate("__pose(25,-5)"); await pg.click("#btnResume"); await pg.wait_for_timeout(1100)
-        p2 = await pg.evaluate(STATE)
+        await pg.wait_for_function("__meiro.G.phase==='ready'", timeout=2000); p2 = await pg.evaluate(STATE)
         await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000); await pg.wait_for_timeout(500)
         p3 = await pg.evaluate(STATE)
-        ok("V6b 落ちている途中に 回る → ひとやすみ → もどるときに 基準を とり直す（玉は スタートで 止まったまま）", p1["paused"] and p2["phase"] == "ready" and p3["sp"] < 0.05 and not errs, (p1, p2, p3, errs[:2]))
+        ok("V6b 落ちている途中に 回る → ひとやすみは 出ず 落ちる → もどるときに 基準を とり直す（玉は スタートで 止まったまま）", p1["phase"] == "fall" and not p1["paused"] and not p1["ov"] and "そのまま" in p2["toast"] and p3["sp"] < 0.05 and not errs, (p1, p2, p3, errs[:2]))
+        # 止めている（ひとやすみ）ときに 回った → つづけるときに 基準を とる
+        await pg.click("#btnPause"); await pg.wait_for_timeout(100)
+        await pg.evaluate("__pose(10,20)")
+        await pg.set_viewport_size({"width": 844, "height": 390}); await pg.wait_for_timeout(200)
+        c1 = await pg.evaluate(STATE)
+        await pg.click("#btnResume"); await pg.wait_for_timeout(150); c2 = await pg.evaluate(STATE)
+        await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000); await pg.wait_for_timeout(500)
+        c3 = await pg.evaluate(STATE)
+        ok("V6c 止めている間に 回る → ひとやすみの まま → つづけると 基準を とり直してから 再開", c1["paused"] and c1["ov"] and c2["phase"] == "ready" and "そのまま" in c2["toast"] and c3["sp"] < 0.05 and not errs, (c1, c2, c3, errs[:2]))
+        # なぞる操作：とり直す ものは ない → 玉を 止めるだけ（ひとやすみは 出ない）
+        await pg.evaluate("__meiro.settings.ctl='drag'; (()=>{const G=__meiro.G; G.vx=1.5; G.vy=0;})()")
+        await pg.set_viewport_size({"width": 390, "height": 844}); await pg.wait_for_timeout(200)
+        d1 = await pg.evaluate(STATE)
+        ok("V6d なぞる操作で 回る → ひとやすみは 出ない・玉は 止まる・そのまま 遊べる", d1["phase"] == "play" and not d1["paused"] and not d1["ov"] and d1["sp"] < 0.05 and not errs, (d1, errs[:2]))
         allerrs += errs
         await ctx.close()
 
@@ -322,11 +369,39 @@ async def main():
         await pg.evaluate("__pose(20,0); __meiro.settings.ctl='tilt'; __meiro.startStage(0,'wood')")
         await pg.wait_for_function("__meiro.G.phase==='play'", timeout=4000)
         r0 = await pg.evaluate("__meiro.lay().rot")
+        h0 = await pg.evaluate("document.getElementById('playHint').textContent")
         await pg.evaluate("window.__ang=270; window.dispatchEvent(new Event('orientationchange'))"); await pg.wait_for_timeout(400)
         s1 = await pg.evaluate(STATE); r1 = await pg.evaluate("__meiro.lay().rot")
-        await pg.click("#btnResume"); await pg.wait_for_timeout(150); s2 = await pg.evaluate(STATE)
-        await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000)
-        ok("V10 横向きのまま 反対へ（90°→270°）回る → 盤も 回る（左へ → 右へ）・ひとやすみ → つづけると 基準を とり直す", r0 == 1 and r1 == -1 and s1["paused"] and s1["ov"] and s2["phase"] == "ready" and "そのまま" in s2["toast"] and not errs, (r0, r1, s1, s2, errs[:2]))
+        await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000); s2 = await pg.evaluate(STATE)
+        await pg.evaluate("window.__ang=90; window.dispatchEvent(new Event('orientationchange'))"); await pg.wait_for_timeout(400)
+        s3 = await pg.evaluate(STATE); r3 = await pg.evaluate("__meiro.lay().rot")
+        ok("V10 横向きのまま 反対へ（90°→270°→90°）回る → 盤も 回る・ひとやすみは 出ず その場で 基準を とり直して 自動で 再開", r0 == 1 and r1 == -1 and r3 == 1
+           and not s1["paused"] and not s1["ov"] and s1["phase"] == "ready" and "そのまま" in s1["toast"] and s1["sp"] == 0
+           and s2["phase"] == "play" and not s2["ov"] and not s3["ov"] and s3["phase"] == "ready" and not errs, (r0, r1, r3, s1, s2, s3, errs[:2]))
+        # V11 ひとことの 方向の ことば：90°（ゴール側が 左）・270°（右）で 入れかえる。縦は そのまま
+        hl = await pg.evaluate(HINT_ALL)
+        bad11 = []
+        for no, (t0, e90, e270) in HINT_EXP.items():
+            got = next((x for x in hl if x["no"] == no), None)
+            if not got or got["r0"] != t0 or got["r90"] != e90 or got["r270"] != e270: bad11.append((no, got))
+        changed = sorted(x["no"] for x in hl if x["r90"] != x["r0"] or x["r270"] != x["r0"])
+        if changed != sorted(k for k, v in HINT_EXP.items() if v[1] != v[0]): bad11.append(("入れかわる面が 一覧と ちがう", changed))
+        word = await pg.evaluate("(()=>{const f=__meiro.hintDir;return [f('坂を 上る。上の段は 左右に ゆれる。風下の 右上へ。以上',1), f('上下に 動く 右の 壁',-1), f('上の 矢印',0)];})()")
+        if word != ["坂を 上る。上の段は 上下に ゆれる。風下の 左上へ。以上", "左右に 動く 下の 壁", "上の 矢印"]: bad11.append(("ことば", word))
+        # 画面で：46面 90° →「左の 矢印」・270° →「右の 矢印」・縦 →「上の 矢印」
+        dom = []
+        await pg.evaluate("__meiro.startStage(45,'wood')"); await pg.wait_for_timeout(150)
+        dom.append(await pg.evaluate("document.getElementById('playHint').textContent"))
+        await pg.evaluate("window.__ang=270; window.dispatchEvent(new Event('orientationchange'))"); await pg.wait_for_timeout(400)
+        dom.append(await pg.evaluate("document.getElementById('playHint').textContent"))
+        await pg.evaluate("window.__ang=0"); await pg.set_viewport_size({"width": 390, "height": 844}); await pg.wait_for_timeout(400)
+        dom.append(await pg.evaluate("document.getElementById('playHint').textContent"))
+        if not ("左の 矢印" in dom[0] and "右の 矢印" in dom[1] and "上の 矢印" in dom[2]): bad11.append(("46面", dom))
+        ok(f"V11 ひとことの 方向の ことば：横向き 90°・270° で 盤の 向きに 入れかえ（方向らしい 字の ある {len(HINT_EXP) - 2}面＋玉を ためす 2つ・方向で ない 語は そのまま・縦は そのまま・回ると 入れなおす）", not bad11 and not errs, (bad11[:5], errs[:2]))
+        # 写真：入れかえ後の ひとこと（46面・画面 90°）
+        await pg.set_viewport_size({"width": 844, "height": 390}); await pg.evaluate("window.__ang=90; window.dispatchEvent(new Event('orientationchange'))")
+        await pg.evaluate("__meiro.startStage(45,'wood')"); await pg.wait_for_function("__meiro.G.phase==='play'", timeout=3000); await pg.wait_for_timeout(700)
+        await pg.screenshot(path=os.path.join(SHOTS, "v12-land-s46-844x390.png"))
         allerrs += errs
         await ctx.close()
 
