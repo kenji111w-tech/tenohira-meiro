@@ -10,11 +10,13 @@
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-title" content="手のひら迷路">
 <link rel="stylesheet" href="css/style.css">
+<meta name="kyuppo-game" content="tenohira-meiro">
 </head>
 <body>
 <div id="app">
 
   <section id="scrTitle" class="screen">
+    <div id="other-games-slot"></div>
     <div class="title-box">
       <canvas id="titleChara" width="240" height="240" aria-hidden="true"></canvas>
       <h1>手のひら迷路</h1>
@@ -36,7 +38,7 @@
     <div id="stageList" class="stage-list"></div>
   </section>
 
-  <section id="scrPlay" class="screen" hidden>
+  <section id="scrPlay" class="screen" data-kyuppo-play hidden>
     <header class="hud">
       <div class="hud-item"><span class="lbl">タイム</span><span id="hudTime">0.0</span></div>
       <div class="hud-item"><span class="lbl">点</span><span id="hudScore">0</span></div>
@@ -179,5 +181,6 @@
 <script src="js/look.js"></script>
 <script src="js/music.js"></script>
 <script src="js/game.js"></script>
+<script src="https://kenji111w-tech.github.io/kit/kyuppo-brand.js" defer></script>
 </body>
 </html>

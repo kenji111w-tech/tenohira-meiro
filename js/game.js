@@ -620,6 +620,8 @@
     $('tutMsg').textContent = msg; $('tutSub').textContent = sub;
     $('tutDone').hidden = true; $('tut').classList.remove('done'); $('tut').hidden = false;
     $('tut').dataset.kind = kind; $('tut').dataset.mode = mode;
+    if (kind === 'move') kyuSay('玉を ゴールの穴まで ころがそう');
+    else if (kind === 'jump') kyuSay('穴は ジャンプで とびこえよう');
   }
   function tutStep(dt) {
     const T = G.tut;
@@ -694,6 +696,7 @@
     const last = G.si >= STAGES.length - 1;
     $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは じゅんびちゅう' : 'つぎの面';
     overlay('ovClear', true);
+    kyuSay(stars.every(Boolean) ? 'かんぺき！ ころがし名人だね' : isBest ? 'ゴール！ さいこう点 こうしん！' : 'ゴール！ じょうずに ころがせたね');
     // 新しい玉が 手に入った → 知らせ（クリア画面の上に）
     // （0.9秒の間に「つぎの面」などで 先に知らせを 出していたら 出さない）
     if (openBalls().length > before && unseenBall()) setTimeout(() => { const nb = unseenBall(); if (nb && !$('ovClear').hidden && $('ovNewBall').hidden) showNewBall(nb); }, 900);
@@ -1246,6 +1249,20 @@
     setTimeout(() => { $('btnTutAgain').textContent = '操作の説明を もう一度見る'; }, 1800);
   });
   $('btnSettingsClose').addEventListener('click', () => { overlay('ovSettings', false); if (settingsBack) settingsBack(); });
+
+  // ---- キュッポ工房キット（https://kenji111w-tech.github.io/kit/）。読めなくても何もしないだけ ----
+  function kyuSay(t) { try { const k = window.KyuppoBrand; if (k && k.say && t) k.say(t); } catch (e) {} }
+  // 一覧の「▶ チュートリアル」（?tutorial=1）から来たら、操作の説明を もう一度 出すようにして 1面を始める
+  let tutStarted = false;
+  function startTutorial() {
+    if (tutStarted || $('scrTitle').hidden) return;
+    tutStarted = true;
+    tutSeen.move = false; tutSeen.jump = false; tutSeen.hints = 0; storeTut();
+    choose(0);
+  }
+  const KB = window.KyuppoBrand = window.KyuppoBrand || {};
+  KB.onTutorial = startTutorial;
+  if (/[?&]tutorial=1(&|$)/.test(location.search)) window.addEventListener('load', () => { if (!KB.ready) startTutorial(); });
 
   $('btnStart').addEventListener('click', () => {
     renderSelect(); show('scrSelect');

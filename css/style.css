@@ -51,6 +51,10 @@ h2 { font-size: 20px; margin: 0; }
 /* タイトル */
 #scrTitle { align-items: center; justify-content: center; gap: 24px; text-align: center; }
 #titleChara { width: 150px; height: 150px; }
+/* キュッポ工房の帯（キット https://kenji111w-tech.github.io/kit/ が入れる。タイトル画面の上に重ねる。読めないときは空） */
+#other-games-slot { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 10px; right: 10px; }
+/* 右下の刻印は「ver」の文字に重ならないよう 少し上に */
+.kyb-stamp { bottom: calc(30px + env(safe-area-inset-bottom)) !important; }
 .sub { margin: 0; line-height: 1.7; }
 .btn-col { display: flex; flex-direction: column; gap: 14px; width: min(260px, 80%); }
 .ver { position: absolute; bottom: 8px; right: 12px; font-size: 12px; opacity: .6; }

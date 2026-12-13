@@ -1,5 +1,10 @@
 """テストで使う小さな道具（手元だけのサーバー・結果の記録）"""
 import os, http.server, threading, functools
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kyuppo_kit_pw  # キュッポ工房キットの読みこみを手元のファイルで返す（KYUPPO_KIT=off で読めない状態）
+kyuppo_kit_pw.install()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get("MEIRO_SHOTS", "/tmp/meiro-shots")
