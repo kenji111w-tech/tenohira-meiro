@@ -99,7 +99,7 @@
     if (o.starMax || o.rank) {
       g.fillStyle = th.panel; g.strokeStyle = th.ink; g.lineWidth = 4; rr(g, 48, y, 300, 96, 20); g.fill(); g.stroke();
       if (o.starMax) {
-        g.font = '900 60px sans-serif';
+        g.font = '900 ' + (o.starMax > 3 ? 46 : 60) + 'px sans-serif';
         var on = '★★★★★'.slice(0, o.stars || 0), off = '★★★★★'.slice(0, o.starMax - (o.stars || 0));
         g.fillStyle = '#E8B400'; g.fillText(on, 70, y + 70);
         g.fillStyle = '#C8D3DA'; g.fillText(off, 70 + g.measureText(on).width, y + 70);
