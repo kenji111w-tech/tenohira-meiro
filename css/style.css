@@ -57,6 +57,17 @@ h2 { font-size: 20px; margin: 0; }
 .kyb-stamp { bottom: calc(30px + env(safe-area-inset-bottom)) !important; }
 .sub { margin: 0; line-height: 1.7; }
 .btn-col { display: flex; flex-direction: column; gap: 14px; width: min(260px, 80%); }
+/* 今日の1回（タイトル）：日替わり・1日1回。遊んだら うすく */
+.btn.daily { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 12px; background: linear-gradient(#fff8e8, #f1dcb4); }
+.btn.daily .d-main { font-size: 18px; font-weight: bold; }
+.btn.daily small { font-size: 12px; opacity: .85; }
+.btn.daily.done { opacity: .62; }
+/* クリアの「画像で保存」は カードの右上に（高さを ふやさない） */
+#ovClear .card { position: relative; }
+#btnClearCard { position: absolute; top: 10px; right: 10px; font-size: 12px; min-height: 36px; padding: 4px 8px; line-height: 1.2; }
+.daily-score { margin: 0; font-size: 18px; }
+.daily-score b { font-size: 40px; font-variant-numeric: tabular-nums; }
+@media (max-height: 600px) { #scrTitle { gap: 14px; } #titleChara { width: 120px; height: 120px; } .btn-col { gap: 10px; } }
 .ver { position: absolute; bottom: 8px; right: 12px; font-size: 12px; opacity: .6; }
 
 /* 面えらび */

@@ -99,6 +99,7 @@
   const MUSIC = window.MeiroMusic;
   function show(id) {
     screens.forEach((s) => { $(s).hidden = s !== id; });
+    if (id === 'scrTitle' && window.__meiro) refreshDaily();
     orientUI();
     if (id !== 'scrPlay') closeTut();
     // 音楽：タイトルと面えらびは title、遊ぶ画面は play（boss: true の面は戦いの曲 boss）。切りかえはクロスフェード
@@ -258,17 +259,20 @@
   }
 
   // ballId：使う玉（省くと 前に えらんだ玉）。practice：玉を ためす場所（面ではない。記録しない）
-  function startStage(i, ballId, practice) {
+  // daily：今日の1回（玉は 日ごとに 決まる。まだ 手に入れていない玉でも 使える。面の記録には 入れない・やりなおしなし）
+  function startStage(i, ballId, practice, daily) {
     const b = ballById(ballId || settings.ball);
-    G.ball = ballOpen(b) || practice ? b : BALLS[0];
-    if (!practice && ballId) { settings.ball = G.ball.id; storeSettings(); }
+    G.ball = ballOpen(b) || practice || daily ? b : BALLS[0];
+    if (!practice && !daily && ballId) { settings.ball = G.ball.id; storeSettings(); }
     parseStage(i, practice);
-    show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings', 'ovBall', 'ovNewBall'].forEach((o) => overlay(o, false));
+    G.daily = !!daily;
+    $('btnRetry').hidden = G.daily; $('btnPauseRetry').hidden = G.daily;
+    show('scrPlay'); ['ovClear', 'ovPause', 'ovSettings', 'ovBall', 'ovNewBall', 'ovDaily'].forEach((o) => overlay(o, false));
     G.falls = 0; G.paused = false;
     closeTut();
     G.tutPending = G.stage.tut && !tutSeen[G.stage.tut] ? G.stage.tut : null;
     if (settings.ctl === 'tilt') orient.begin();
-    G.hintRaw = (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
+    G.hintRaw = (G.daily ? '今日の1回 ' : '') + (G.ball.unlock && !practice ? '〔' + G.ball.name + '〕' : '') + (practice ? '' : G.stage.no + '．') + G.stage.name + '　' + G.stage.hint;
     $('playHint').textContent = G.hintRaw; // 横向きでは layout が 方向の ことばを 入れかえて 入れなおす
     layout(); resetBall(true); // 横向きでは ひとことの 長さで 盤の 置き場所が かわるので 先に 入れる
     if (G.phase !== 'ready' && !G.tutPending) toast(practice ? G.stage.name : G.stage.no + '．' + G.stage.name, 1200);
@@ -676,6 +680,7 @@
     const total = 1000 + timeBonus + G.pts;
     const stars = [true, t <= st.target, G.holes.every((h) => h.taken)];
     const mask = (stars[0] ? 1 : 0) | (stars[1] ? 2 : 0) | (stars[2] ? 4 : 0);
+    if (G.daily) { dailyFinish(st, t, total, stars); return; }
     const old = rec(G.si);
     const isBest = total > old.best;
     // 最高タイムは 玉ごとに（bt：{ wood: 7.6, iron: … }）
@@ -693,6 +698,8 @@
       G.ball.name + 'の さいこうタイム ' + bt[G.ball.id].toFixed(1) + ' 秒' + (ballBest && prevT != null ? '（こうしん！）' : ''),
     ];
     $('clearInfo').innerHTML = lines.join('<br>');
+    lastResult = { mode: 'stage', no: st.no, name: st.name, ball: G.ball.id, time: t, target: st.target, score: total, stars: stars.filter(Boolean).length,
+      holes: G.holes.filter((h) => h.taken).length, nholes: G.holes.length, newBest: isBest, date: KD.jstDate() };
     const last = G.si >= STAGES.length - 1;
     $('btnNext').disabled = last; $('btnNext').textContent = last ? 'つづきは じゅんびちゅう' : 'つぎの面';
     overlay('ovClear', true);
@@ -700,6 +707,57 @@
     // 新しい玉が 手に入った → 知らせ（クリア画面の上に）
     // （0.9秒の間に「つぎの面」などで 先に知らせを 出していたら 出さない）
     if (openBalls().length > before && unseenBall()) setTimeout(() => { const nb = unseenBall(); if (nb && !$('ovClear').hidden && $('ovNewBall').hidden) showNewBall(nb); }, 900);
+  }
+
+  // ---- 今日の1回・結果を画像で保存 ----
+  const KD = window.KyuDaily, DAILY = window.MEIRO_DAILY;
+  const dailySlot = KD.slot(DAILY.KEY);
+  let lastResult = null;
+  function startDaily() {
+    const r = dailySlot.today();
+    if (r && r.done) { showDaily(r); return; }               // 今日は もう 記録ずみ → 結果を もう一度（画像の保存も できる）
+    if (r && r.started) { kyuSay('今日の1回は もう あそんだよ。また あした'); refreshDaily(); return; }
+    const d = DAILY.pick(KD.jstDate());
+    dailySlot.start({ no: d.no, ball: d.ball });               // 始めた時点で 今日の1回は 使ったことに（とちゅうで やめても）
+    startStage(d.no - 1, d.ball, null, true);
+    toast('今日の1回 ' + d.no + '面・' + ballById(d.ball).name, 1600);
+  }
+  function dailyFinish(st, t, total, stars) {
+    const r = dailySlot.finish({ score: total, time: t, stars: stars.filter(Boolean).length, no: st.no, ball: G.ball.id,
+      holes: G.holes.filter((h) => h.taken).length, nholes: G.holes.length, target: st.target });
+    showDaily(r);
+    kyuSay(r.stars === 3 ? '今日の1回 かんぺき！ また あした' : '今日の1回 ゴール！ また あした');
+  }
+  function showDaily(r) {
+    const st = STAGES[r.no - 1] || { name: '', target: r.target };
+    lastResult = { mode: 'daily', no: r.no, name: st.name, ball: r.ball, time: r.time, target: r.target || st.target, score: r.score, stars: r.stars,
+      holes: r.holes, nholes: r.nholes, date: r.date };
+    $('dailyWhat').textContent = r.date.slice(5).replace('-', '/') + '　' + r.no + '面「' + st.name + '」・' + ballById(r.ball).name;
+    $('dailyStars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < r.stars ? 'pop' : 'off'}" style="animation-delay:${i * 0.25}s">★</span>`).join('');
+    $('dailyScore').textContent = r.score;
+    $('dailyInfo').innerHTML = 'タイム ' + Number(r.time).toFixed(1) + ' 秒（目標 ' + lastResult.target + ' 秒）<br>点数の穴 ' + r.holes + '/' + r.nholes + '<br>あしたは べつの面と玉だよ';
+    overlay('ovDaily', true);
+  }
+  function refreshDaily() {
+    const r = dailySlot.today(), b = $('btnDaily');
+    b.classList.toggle('done', !!(r && r.started));
+    $('dailySub').textContent = r && r.done ? '今日の記録 ' + r.score + '点・あしたまた' : r && r.started ? '今日は もう遊んだよ・あしたまた' : '日替わり・1日1回';
+  }
+  function makeCard() {
+    const r = lastResult; if (!r) return null;
+    const ball = ballById(r.ball);
+    return KD.card({
+      game: '手のひら迷路', mode: r.mode === 'daily' ? '今日の1回' : r.no + '面 クリア', date: r.date, score: r.score, unit: '点',
+      stars: r.stars, starMax: 3, newBest: !!r.newBest,
+      lines: [r.no + '面「' + r.name + '」・' + ball.name, 'タイム ' + Number(r.time).toFixed(1) + ' 秒（目標 ' + r.target + ' 秒）', '点数の穴 ' + r.holes + '/' + r.nholes],
+      theme: { bg: '#F7F0DD', line: '#EADCBE', ink: '#4A3424', sub: '#7A5A3C' },
+      art: (g, W, H) => { LOOK.drawChara(g, W - 130, H - 300, 100, L, { lx: 0.2, ly: 0.1, ball }); },
+    });
+  }
+  function saveCard() {
+    const c = makeCard(); if (!c) return;
+    window.__meiroCard = c;
+    KD.save(c, 'tenohira-meiro-' + lastResult.date + '-' + lastResult.score + '.png', '手のひら迷路', '手のひら迷路 ' + (lastResult.mode === 'daily' ? '今日の1回 ' : '') + lastResult.score + '点');
   }
 
   // ---- 玉えらび・新しい玉の知らせ・ためしてみる ----
@@ -1303,6 +1361,10 @@
     else if (G.stage && G.stage.practice) { G.phase = 'idle'; renderSelect(); show('scrSelect'); }
   });
   $('btnClearRetry').addEventListener('click', () => startStage(G.si));
+  $('btnClearCard').addEventListener('click', saveCard);
+  $('btnDailyCard').addEventListener('click', saveCard);
+  $('btnDailyHome').addEventListener('click', () => { overlay('ovDaily', false); G.phase = 'idle'; G.daily = false; show('scrTitle'); });
+  $('btnDaily').addEventListener('click', startDaily);
   $('btnClearSelect').addEventListener('click', () => { overlay('ovClear', false); G.phase = 'idle'; renderSelect(); show('scrSelect'); });
   $('btnPermit').addEventListener('click', () => orient.request());
   $('btnUseDrag').addEventListener('click', () => { overlay('ovPermit', false); G.paused = false; settings.ctl = 'drag'; storeSettings(); });
@@ -1314,10 +1376,11 @@
     LOOK.drawChara(x, 120, 132, 80, L, { lx: 0.2, ly: 0.1 });
   })();
 
+  refreshDaily();
   orientUI();
   MUSIC.setEnabled(settings.music !== false);
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
+  window.__meiro = { daily: DAILY, dailySlot, startDaily, makeCard, KD, G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
 })();
