@@ -239,3 +239,26 @@ h2 { font-size: 20px; margin: 0; }
 .land .tut-msg { font-size: 17px; }
 .land .overlay .btn.big { font-size: 18px; padding: 8px 18px; min-height: 44px; }
 .land .overlay .btn { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+
+/* 手ざわり：ころがしの評価（表示だけ。★・点数・記録には入らない） */
+.feel-grade { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px; margin: 0 0 6px; opacity: 1; }
+.feel-grade b { display: inline-block; padding: 2px 14px; border-radius: 999px; font-size: 17px; letter-spacing: .08em; border: 2px solid var(--wood-dark); }
+.feel-grade small { font-size: 12px; }
+.feel-smooth b { background: #DFF1D6; color: #2F6B27; border-color: #5E9F4E; }
+.feel-good b { background: #FFF1CC; color: #7A5A1C; border-color: #C9A04A; }
+.feel-rough b { background: #F3E3D2; color: #7A4A2A; border-color: #B08060; }
+#ovClear:not([hidden]) .feel-grade b, #ovDaily:not([hidden]) .feel-grade b { animation: feel-in .45s .55s ease-out both; }
+@keyframes feel-in { from { opacity: 0; transform: scale(.6); } 70% { transform: scale(1.1); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #ovClear:not([hidden]) .feel-grade b, #ovDaily:not([hidden]) .feel-grade b { animation: feel-fade .3s .3s linear both; }
+}
+@keyframes feel-fade { from { opacity: 0; } to { opacity: 1; } }
+/* 低い画面・横向きは 高さが ないので、評価の ことばだけを カードの左上（右上の「画像で保存」と 向かい合わせ）に */
+@media (max-height: 640px) {
+  #ovClear .feel-grade { position: absolute; top: 12px; left: 10px; margin: 0; }
+  #ovClear .feel-grade b { font-size: 14px; padding: 1px 9px; }
+  #ovClear .feel-grade small { display: none; }
+}
+.land #ovClear .feel-grade { position: absolute; top: 10px; left: 10px; margin: 0; }
+.land #ovClear .feel-grade b { font-size: 14px; padding: 1px 9px; }
+.land #ovClear .feel-grade small, .land #ovDaily .feel-grade small { display: none; }

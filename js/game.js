@@ -244,7 +244,7 @@
   //        落ちて戻ったときは false（基準はそのまま）
   function resetBall(recal) {
     G.x = G.start.x; G.y = G.start.y; G.vx = G.vy = 0; G.air = 0; G.z = 0;
-    G.time = 0; G.pts = 0; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
+    G.time = 0; G.pts = 0; G.bumps = 0; G.bumpAt = -1; G.anim = 0; G.holes.forEach((h) => { h.taken = false; }); G.doorsOpen = false;
     if (recal) { G.rotRecal = false; G.recalNext = false; }
     G.phase = 'play'; G.bubbleT = 0; G.bubbleLife = false; G.warpLock = null; G.springLock = null;
     G.crumbles.forEach((k) => { k.state = 0; k.t = 0; });
@@ -536,7 +536,11 @@
         // 玉の kick（ゴム）：当たると 必ず 少しは はね返る（壁に ぴたっと 止まれない）
         const out = Math.max(-vn * G.ball.bounce, G.ball.kick && vn < -P.KICK_MIN ? G.ball.kick : 0);
         G.vx += (out - vn) * nx; G.vy += (out - vn) * ny;
-        if (vn < -1.5) sfx('bump');
+        if (vn < -1.5) {
+          sfx('bump');
+          // かべに ゴツン の数（見た目の評価だけに使う。かどで 2回 数えないよう 0.15秒は まとめる）
+          if (G.phase === 'play' && G.time - G.bumpAt > 0.15) { G.bumps++; G.bumpAt = G.time; }
+        }
       }
     }
   }
@@ -669,6 +673,20 @@
     }
   }
 
+  // ---- ころがしの評価（表示だけ。★・点数・記録には 入れない） ----
+  // なめらか：かべに ゴツン 2回まで かつ 目標タイム以内 / すいすい：6回まで かつ 目標の 1.4倍まで / ほかは ゴツゴツ
+  const FEEL = { SMOOTH_BUMPS: 2, GOOD_BUMPS: 6, GOOD_TIME: 1.4 };
+  function rollGrade(t, target, bumps) {
+    const r = t / target;
+    const k = bumps <= FEEL.SMOOTH_BUMPS && r <= 1 ? 'smooth' : bumps <= FEEL.GOOD_BUMPS && r <= FEEL.GOOD_TIME ? 'good' : 'rough';
+    const d = Math.round(Math.abs(target - t) * 10) / 10;
+    return { k, label: { smooth: 'なめらか', good: 'すいすい', rough: 'ゴツゴツ' }[k], bumps,
+      text: 'かべに ゴツン ' + bumps + '回・' + (t <= target ? '目標より ' + d.toFixed(1) + '秒 はやい' : '目標より ' + d.toFixed(1) + '秒 おそい') };
+  }
+  function gradeHTML(g, id) {
+    return '<span class="feel-grade feel-' + g.k + '" id="' + id + '"><b>' + g.label + '</b><small>' + g.text + '</small></span>';
+  }
+
   // ---- クリア ----
   function finish() {
     G.phase = 'clear';
@@ -680,7 +698,9 @@
     const total = 1000 + timeBonus + G.pts;
     const stars = [true, t <= st.target, G.holes.every((h) => h.taken)];
     const mask = (stars[0] ? 1 : 0) | (stars[1] ? 2 : 0) | (stars[2] ? 4 : 0);
-    if (G.daily) { dailyFinish(st, t, total, stars); return; }
+    const grade = rollGrade(t, st.target, G.bumps || 0);
+    lastGrade = grade;
+    if (G.daily) { dailyFinish(st, t, total, stars, grade); return; }
     const old = rec(G.si);
     const isBest = total > old.best;
     // 最高タイムは 玉ごとに（bt：{ wood: 7.6, iron: … }）
@@ -697,7 +717,7 @@
       isBest ? 'さいこう点！' : 'さいこう点 ' + old.best,
       G.ball.name + 'の さいこうタイム ' + bt[G.ball.id].toFixed(1) + ' 秒' + (ballBest && prevT != null ? '（こうしん！）' : ''),
     ];
-    $('clearInfo').innerHTML = lines.join('<br>');
+    $('clearInfo').innerHTML = gradeHTML(grade, 'clearFeel') + lines.join('<br>');
     lastResult = { mode: 'stage', no: st.no, name: st.name, ball: G.ball.id, time: t, target: st.target, score: total, stars: stars.filter(Boolean).length,
       holes: G.holes.filter((h) => h.taken).length, nholes: G.holes.length, newBest: isBest, date: KD.jstDate() };
     const last = G.si >= STAGES.length - 1;
@@ -722,20 +742,21 @@
     startStage(d.no - 1, d.ball, null, true);
     toast('今日の1回 ' + d.no + '面・' + ballById(d.ball).name, 1600);
   }
-  function dailyFinish(st, t, total, stars) {
+  let lastGrade = null;
+  function dailyFinish(st, t, total, stars, grade) {
     const r = dailySlot.finish({ score: total, time: t, stars: stars.filter(Boolean).length, no: st.no, ball: G.ball.id,
       holes: G.holes.filter((h) => h.taken).length, nholes: G.holes.length, target: st.target });
-    showDaily(r);
+    showDaily(r, grade);
     kyuSay(r.stars === 3 ? '今日の1回 かんぺき！ また あした' : '今日の1回 ゴール！ また あした');
   }
-  function showDaily(r) {
+  function showDaily(r, grade) {
     const st = STAGES[r.no - 1] || { name: '', target: r.target };
     lastResult = { mode: 'daily', no: r.no, name: st.name, ball: r.ball, time: r.time, target: r.target || st.target, score: r.score, stars: r.stars,
       holes: r.holes, nholes: r.nholes, date: r.date };
     $('dailyWhat').textContent = r.date.slice(5).replace('-', '/') + '　' + r.no + '面「' + st.name + '」・' + ballById(r.ball).name;
     $('dailyStars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < r.stars ? 'pop' : 'off'}" style="animation-delay:${i * 0.25}s">★</span>`).join('');
     $('dailyScore').textContent = r.score;
-    $('dailyInfo').innerHTML = 'タイム ' + Number(r.time).toFixed(1) + ' 秒（目標 ' + lastResult.target + ' 秒）<br>点数の穴 ' + r.holes + '/' + r.nholes + '<br>あしたは べつの面と玉だよ';
+    $('dailyInfo').innerHTML = (grade ? gradeHTML(grade, 'dailyFeel') : '') + 'タイム ' + Number(r.time).toFixed(1) + ' 秒（目標 ' + lastResult.target + ' 秒）<br>点数の穴 ' + r.holes + '/' + r.nholes + '<br>あしたは べつの面と玉だよ';
     overlay('ovDaily', true);
   }
   function refreshDaily() {
@@ -1382,5 +1403,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { daily: DAILY, dailySlot, startDaily, makeCard, KD, G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
+  window.__meiro = { rollGrade, grade: () => lastGrade, FEEL, daily: DAILY, dailySlot, startDaily, makeCard, KD, G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
 })();
