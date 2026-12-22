@@ -262,3 +262,9 @@ h2 { font-size: 20px; margin: 0; }
 .land #ovClear .feel-grade { position: absolute; top: 10px; left: 10px; margin: 0; }
 .land #ovClear .feel-grade b { font-size: 14px; padding: 1px 9px; }
 .land #ovClear .feel-grade small, .land #ovDaily .feel-grade small { display: none; }
+
+/* 作り直した面の 知らせ（面えらびの 上に 1回だけ。ver 1.1） */
+.rev-note { margin: 0 12px 6px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; background: #FFF1CC; border: 2px solid var(--wood-dark); border-radius: 12px; font-size: 13px; line-height: 1.45; text-align: left; }
+.rev-note[hidden] { display: none; }
+.rev-note span { flex: 1; min-width: 0; }
+.rev-note .btn { flex: none; }

@@ -1,4 +1,4 @@
-// 手のひら迷路 ver 1.0
+// 手のひら迷路 ver 1.1
 (function () {
   'use strict';
   const STAGES = window.MEIRO_STAGES;
@@ -70,9 +70,36 @@
   const settings = load(SKEY, { ctl: 'tilt', sens: 1, sound: true, music: true, level: true, ball: 'wood' });
   if (settings.ctl !== 'tilt' && settings.ctl !== 'drag') settings.ctl = 'tilt';
   settings.sens = Math.max(0.5, Math.min(2, settings.sens));
-  const save = load(VKEY, { stages: {} });
+  const save = load(VKEY, { stages: {}, rev: 0 });
   const storeSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const storeSave = () => { try { localStorage.setItem(VKEY, JSON.stringify(save)); } catch (e) {} };
+  // 面の作り直し（ver 1.1・12/23）：作り直した面（stages.js の MEIRO_STAGES_REV.redone）の 古い記録は 新しい面と 比べられないので、
+  // その面の さいこう点・★2・★3・玉ごとの タイムだけ とり直しに する（1回だけ）。クリアの ★1 は 残す＝次の面・玉の 入手は そのまま。
+  // 古い記録は 'meiro.save.r1' に 残す（残せなかったら 何も 変えずに 次の 起動で もう一度）。知らせは 面えらびに 1回（'meiro.notice'）
+  const REV = window.MEIRO_STAGES_REV || { rev: 0, redone: {} };
+  const NKEY = 'meiro.notice';
+  const revNote = load(NKEY, { rev: 0, nos: [], seen: true });
+  const storeNote = () => { try { localStorage.setItem(NKEY, JSON.stringify(revNote)); } catch (e) {} };
+  (function migrateRev() {
+    if (!(save.rev < REV.rev)) return;
+    const nos = [];   // 前に 見た版より あとに 作り直した面 ぜんぶ（版を とばして 開いた人も もれなく）
+    Object.keys(REV.redone).forEach((v) => { if (Number(v) > save.rev && Number(v) <= REV.rev) (REV.redone[v] || []).forEach((no) => { if (nos.indexOf(no) < 0) nos.push(no); }); });
+    nos.sort((x, y) => x - y);
+    const hit = nos.filter((no) => { const r = save.stages[no]; return r && typeof r === 'object' && ((Number(r.stars) & 7) || Number(r.best) > 0); });
+    if (hit.length) {
+      try {
+        const AK = VKEY + '.r' + (REV.rev - 1);
+        if (!localStorage.getItem(AK)) {
+          const old = {}; hit.forEach((no) => { old[no] = save.stages[no]; });
+          localStorage.setItem(AK, JSON.stringify({ rev: save.rev, stages: old }));
+          if (!localStorage.getItem(AK)) return;
+        }
+      } catch (e) { return; }
+      hit.forEach((no) => { save.stages[no] = { best: 0, stars: Number(save.stages[no].stars) & 1, bt: {} }; });
+      revNote.rev = REV.rev; revNote.nos = hit; revNote.seen = false; storeNote();
+    }
+    save.rev = REV.rev; storeSave();
+  })();
   const rec = (i) => {
     const r = save.stages[i + 1];
     if (!r || typeof r !== 'object') return { best: 0, stars: 0 };
@@ -1266,6 +1293,12 @@
   // ---- 画面のつなぎ ----
   function renderSelect() {
     const list = $('stageList'); list.innerHTML = '';
+    const note = $('revNote');   // 作り直した面の 知らせ（古い記録が あった人に 1回だけ。OK で 消える）
+    if (note) {
+      const on = !revNote.seen && Array.isArray(revNote.nos) && revNote.nos.length > 0;
+      note.hidden = !on;
+      if (on) $('revNoteText').textContent = revNote.nos.join('・') + '面が 新しくなりました。その面の さいこう点と ★2・★3 は とり直しです（クリアの ★ と 進みぐあいは そのまま）';
+    }
     STAGES.forEach((st, i) => {
       const r = rec(i), open = i === 0 || (rec(i - 1).stars & 1);
       const b = document.createElement('button'); b.className = 'stage-btn'; b.disabled = !open;
@@ -1381,6 +1414,7 @@
     if (nx) nx();
     else if (G.stage && G.stage.practice) { G.phase = 'idle'; renderSelect(); show('scrSelect'); }
   });
+  if ($('btnRevNote')) $('btnRevNote').addEventListener('click', () => { revNote.seen = true; storeNote(); $('revNote').hidden = true; });
   $('btnClearRetry').addEventListener('click', () => startStage(G.si));
   $('btnClearCard').addEventListener('click', saveCard);
   $('btnDailyCard').addEventListener('click', saveCard);
@@ -1403,5 +1437,5 @@
   MUSIC.setTrack('title');
 
   // テスト用の入り口（遊びには使わない）
-  window.__meiro = { rollGrade, grade: () => lastGrade, FEEL, daily: DAILY, dailySlot, startDaily, makeCard, KD, G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
+  window.__meiro = { REV, revNote, rollGrade, grade: () => lastGrade, FEEL, daily: DAILY, dailySlot, startDaily, makeCard, KD, G, P, BALLS, ballSeen, choose, settings, save, tutSeen, startStage, resetBall, jump, step, platAt, darkness, lay: () => lay, orient, tiltCurve, hintDir, music: MUSIC, togglePause };
 })();

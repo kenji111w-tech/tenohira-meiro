@@ -14,6 +14,7 @@
       51面からは 氷の玉も（61面から ゴムも）。くずれる床（1回だけ 通れる）・穴2つ以上の ジャンプ（止まらずに 助走。氷の玉は 矢印か 長い助走で 穴4つまで）・
       すべる床（止まれる速さを 見こして 傾ける）にも 対応
       71面からは ワープ（入って ペアから出る）・開閉床（先読みで 待つ）・風（押される分を 打ち消す）にも 対応。
+      分かれ道の面（12/23 作り直し：59・72・84・94・100）は 玉ごとの ねらいの道で ためす（tools/redesign_v2.py の avoid）
       ジャンプなしでも ためして（解けない玉は ジャンプなしで 解けたら 記録）、ジャンプの近道の 差を stages.tsv に書く（区切りD から 全部の面で）
   A2 目標タイム（stages.js）が 自動クリア時間 ×1.4〜2.0 の間（仮置き）
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
@@ -29,6 +30,10 @@ NO_TUT = "try{localStorage.setItem('meiro.tut',JSON.stringify({move:true,jump:tr
 from common import serve, ok, results, SHOTS, ROOT
 
 URL = serve() + "/index.html"
+# 分かれ道の面で「この玉は この道」（道すじ探しは 風・磁石の ない 短い道を 選ぶので、玉の ねらいの道を 教える。tools/redesign_v2.py の avoid）
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from redesign_v2 import R as _REDO
+ROUTE = {c["no"]: c["avoid"] for c in _REDO if c.get("avoid")}
 ARROWS = {'>': (1, 0), '<': (-1, 0), '^': (0, -1), 'v': (0, 1)}
 LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=1234") | set("WXYZTtB")   # 31面から：磁石・羽根・ピストン・すべる床・バネ・動く床・くずれる床・重力が変わる床・三角バンパー／71面から：ワープ・開閉床・送風機
 
@@ -319,9 +324,12 @@ BOT_JS = r"""(([si, wps, maxT, ball, look]) => {
 async def run_stage(pg, i, st, ball, nojump=False):
     """1つの面を 1つの玉で 自動クリア。31面からは 先読みあり・木の玉は 矢印を 横へ 長く 進まない"""
     hard = st["no"] > 30
-    pl = plan(st["map"], ball, strict_arrow=hard and ball == "wood", ice_world=st["no"] > 50, nojump=nojump)
+    pm = st["map"]
+    for c, r in ROUTE.get(st["no"], {}).get(ball, []):   # 分かれ道の面（12/23）：この玉は このマスを 通らない＝ねらいの道で ためす（道すじ探しだけ。面は 変えない）
+        pm = [row if j != r else row[:c] + '#' + row[c + 1:] for j, row in enumerate(pm)]
+    pl = plan(pm, ball, strict_arrow=hard and ball == "wood", ice_world=st["no"] > 50, nojump=nojump)
     if not pl: return None
-    wps = waypoints(st["map"], pl)
+    wps = waypoints(pm, pl)
     r = await pg.evaluate(BOT_JS, [i, wps, 180, ball, hard])
     r["good"] = r["clear"] and r["falls"] == 0 and r["taken"] == r["holes"] and r["ball"] == ball
     return r
