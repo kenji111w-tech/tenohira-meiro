@@ -4,7 +4,7 @@ import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from redesign_v3 import R
-TARGET = {24: 16, 32: 26, 35: 34, 38: 31, 43: 26, 44: 30, 49: 36, 52: 32, 55: 23, 60: 14, 62: 25, 65: 36, 68: 37, 73: 31, 83: 21, 85: 27, 88: 23, 89: 13, 92: 32, 95: 29, 99: 18}
+TARGET = {24: 16, 32: 26, 35: 34, 38: 31, 43: 26, 44: 30, 49: 36, 52: 32, 55: 23, 60: 12, 62: 25, 65: 36, 68: 37, 73: 31, 83: 21, 85: 27, 88: 23, 89: 13, 92: 32, 95: 29, 99: 18}
 MARK = "   // 12/23 作り直し その2（ver 1.2）"
 p = os.path.join(os.path.dirname(HERE), "js", "stages.js")
 s = open(p, encoding="utf-8").read()
