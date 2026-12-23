@@ -30,6 +30,25 @@
     },
   };
 
+  // 玉の 顔（設定書 v1）：ゲームの ようす → リグの 表情。fall＝穴に 落ちる → びっくり・jump＝とぶ → わくわく
+  const RIG_MOOD = { normal: 'normal', blink: 'blink', happy: 'happy', fall: 'surprised', jump: 'excited' };
+  const RIG_P2 = {};
+  function rigFace(ctx, x, y, r, name, cheeks) {
+    const R = window.KyuppoRig, X = R.X[name] || R.X.normal, C = R.C, s = r * 0.016;   // 目と目の はば（±20）＝ 玉の 半径の ±0.32
+    if (cheeks) {
+      ctx.fillStyle = C.cheek;
+      for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + k * r * 0.56, y + r * 0.27, r * 0.13, r * 0.08, 0, 0, 7); ctx.fill(); }
+    }
+    const list = [['M-3,12L3,12L0,15Z', C.nose]].concat(X.eyes, X.mouth, r >= 22 ? (X.extra || []) : []);   // 小さい ときは おまけ（汗・キラキラ）を 省く
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const it of list) {
+      const p = RIG_P2[it[0]] || (RIG_P2[it[0]] = new Path2D(it[0]));
+      if (it[1]) { ctx.fillStyle = it[1]; ctx.fill(p); }
+      if (it[2]) { ctx.strokeStyle = it[2]; ctx.lineWidth = Math.max(it[3] || 3, 1.1 / s); ctx.stroke(p); }   // 線は 1.1px より 細くしない（形は リグの まま）
+    }
+    ctx.restore();
+  }
+
   // 決まった乱数（毎回同じ木目にする）
   function rng(seed) {
     let s = seed >>> 0 || 1;
@@ -455,7 +474,14 @@
     } else if (L.feature === 'bigeyes') {
       ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(x + r * 0.05, y - r * 0.78, r * 0.13, 0, 7); ctx.fill();
     }
-    // 顔
+    // 顔：KYUPPO WORKS 共通リグ（js/kyuppo-rig.js）の 目・はな・口。ほっぺは リグの 色。リグが ないときは 前の 顔
+    if (window.KyuppoRig) {
+      rigFace(ctx, x + lx, y - r * 0.08 + ly, r, RIG_MOOD[o.blink && (o.mood || 'normal') === 'normal' ? 'blink' : (o.mood || 'normal')] || 'normal', L.feature !== 'brows');
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.beginPath(); ctx.ellipse(x - r * 0.48, y - r * 0.5, r * 0.16, r * 0.09, -0.7, 0, 7); ctx.fill();
+      ctx.restore();
+      return;
+    }
     const ex = r * 0.32, ey = -r * 0.08;
     ctx.fillStyle = '#2b1a10'; ctx.strokeStyle = '#2b1a10'; ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, r * 0.1);
@@ -696,5 +722,5 @@
 
   const q = new URLSearchParams(location.search);
   const id = LOOKS[q.get('look')] ? q.get('look') : '1';
-  window.MeiroLook = { LOOKS, id, L: LOOKS[id], drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWind, drawWarp, drawTrap, drawCrumble, drawPlat, mix };
+  window.MeiroLook = { LOOKS, id, L: LOOKS[id], RIG_MOOD, drawBoard, drawGoal, drawScoreHole, drawSwitch, drawDoor, drawChara, holeAt, shade, drawMagnet, drawFan, drawPiston, drawWind, drawWarp, drawTrap, drawCrumble, drawPlat, mix };
 })();

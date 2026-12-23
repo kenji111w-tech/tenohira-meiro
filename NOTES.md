@@ -44,3 +44,8 @@
 - 実機で 見てほしい面：100（左右の 道の むずかしさの つりあい）・94（木の玉は 向かい風を ジャンプで）・66（ピストンに 押されて すべる）・70（矢印 → バネの 勢い）・97／69（迷路の 長さ）。
 - テストの ゆれ（12/23）：`test_play` T3・T8（3面を ドラッグ＋タップで ジャンプ）・`test_tutorial` U4・`test_music_tilt` K1 は 本物の時間で 動かすので、CPU が こんでいると（ほかの作業と 2コアを 分けあう）落ちることが ある。作り直す前の HEAD でも 同じ（別の作業ツリーで 3回 ためして 3回とも T3・T8 が NG）。面や ゲームの 変更とは 関係なし。こんでいない時に もう一度 回す（最後は test_play 6回目・test_tutorial 2回目で 全部 OK）。
 - 全部の確かめ（最後の ビルド）：test_stages 15・test_redesign 13・test_v1 15・test_bugs 21・test_balls 21・test_gimmicks 19・test_tutorial 26・test_daily 24・test_feel 21・test_music_tilt 22・test_play 18・test_kyuppo_kit ぜんぶ OK。
+
+## 磨き（KYUPPO WORKS 設定書 v1・顔だけ・2026-12-24）
+- 玉の 顔（目・はな・口・ほっぺ）を 共通リグ `js/kyuppo-rig.js`（brand の 写し）に：`js/look.js` の `rigFace`。目と目の はば＝半径の ±0.32・線は 1.1px より 細くしない・半径 22px 未満は おまけ（汗・キラキラ・！）なし。リグが 読めない ときは 前の 顔
+- 表情：ふだん normal（まばたき＝blink）・ゴール happy・とぶ excited・落ちる surprised（`MeiroLook.RIG_MOOD`）。体・頭の しるし・玉の 材料・ツヤは そのまま
+- 曲（js/music.js・audio/）・遊び・面は 変えない。写真：`shots/polish/`（`python3 tools/polish/shots.py`：前後 4場面＋contact_sheet.png＋faces_before/after.png）。テスト：全部＋ test_polish（新）
