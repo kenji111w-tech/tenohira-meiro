@@ -19,8 +19,8 @@
   - 知らせ（面えらび）は 面が 9つ以上なら 短い形（game.js の renderSelect の 中）。
 - 残り：氷が 最速 27面（自動の くせ。実機で 強すぎたら 素の面に すべる床を 少し）／34・36・40（1玉だけ）／目標タイムは 仮置き（長め：97・69・68・49・65・35）／実機で 見てほしい面は audit 7.3。
 - 60面の 着地の 段は 1回目の push（31a88fa）の 数分後に 広げた（3列の どこから とんでも 着地できる。道すじ・タイムは ほぼ 同じなので 版は 3 の まま）。
-- テストの 結果（最後の ビルド）：test_stages 15・test_redesign2 12・test_redesign 13・test_v1 15・test_bugs 21・test_balls 21・test_gimmicks 19・test_tutorial 26・test_daily 24・test_feel 21・test_music_tilt 22・test_kyuppo_kit ぜんぶ OK。
-  `test_play` は 16 OK／T3・T8 が NG（3面を 本物の時間で ドラッグ＋タップ。CPU が こんでいる時の ゆれ＝下の ver 1.1 の メモと 同じ。3面は 変えていない。load average 7〜10 で 4回 回して 4回とも。こんでいない時に もう一度）。`test_music_tilt` K1 も 1回目は 同じ わけで NG → 回し直して OK。
+- テストの 結果（最後の ビルド 4e5e54a。全部の テストファイルを 回した）：test_stages 15・test_redesign2 12・test_redesign 13・test_v1 15（KYUPPO_KIT=off でも）・test_bugs 21・test_balls 21・test_gimmicks 19・test_tutorial 26・test_daily 24・test_feel 21・test_music_tilt 22・test_play 18・test_kyuppo_kit ぜんぶ OK。
+  ゆれ（本物の時間で 動かす テスト。ほかの作業で load average 10〜16 の 間は 落ちた → こんでいない時に 1つずつ 回し直して OK）：`test_play` T3・T8（4回 NG → 5回目 OK）・`test_tutorial` U4（4回 NG → 5回目 OK）・`test_music_tilt` K1（2回目 OK）・`test_bugs` X1（クリックの 2秒 待ちが 切れた。3回目 OK）。どれも 作り直した面とは 関係なし（3面・1面・保存データ）。
 
 ## 12/23 面の見直し（ver 1.1）
 - やったこと：100面を 自動操作で 調べ直し → 19面を 作り直し（48・59・64・66・69・70・72・75・78・79・80・84・90・93・94・96・97・98・100）。
