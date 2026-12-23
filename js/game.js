@@ -1,4 +1,4 @@
-// 手のひら迷路 ver 1.1
+// 手のひら迷路 ver 1.2
 (function () {
   'use strict';
   const STAGES = window.MEIRO_STAGES;
@@ -1297,7 +1297,7 @@
     if (note) {
       const on = !revNote.seen && Array.isArray(revNote.nos) && revNote.nos.length > 0;
       note.hidden = !on;
-      if (on) $('revNoteText').textContent = revNote.nos.join('・') + '面が 新しくなりました。その面の さいこう点と ★2・★3 は とり直しです（クリアの ★ と 進みぐあいは そのまま）';
+      if (on) $('revNoteText').textContent = (revNote.nos.length > 8 ? revNote.nos.slice(0, 6).join('・') + '面など ' + revNote.nos.length + 'この ' : revNote.nos.join('・')) + '面が 新しくなりました。その面の さいこう点と ★2・★3 は とり直しです（クリアの ★ と 進みぐあいは そのまま）';   // ver 1.2：面が 多いときは 短く（6つ＋数）
     }
     STAGES.forEach((st, i) => {
       const r = rec(i), open = i === 0 || (rec(i - 1).stars & 1);

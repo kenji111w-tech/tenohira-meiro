@@ -14,7 +14,7 @@
       51面からは 氷の玉も（61面から ゴムも）。くずれる床（1回だけ 通れる）・穴2つ以上の ジャンプ（止まらずに 助走。氷の玉は 矢印か 長い助走で 穴4つまで）・
       すべる床（止まれる速さを 見こして 傾ける）にも 対応
       71面からは ワープ（入って ペアから出る）・開閉床（先読みで 待つ）・風（押される分を 打ち消す）にも 対応。
-      分かれ道の面（12/23 作り直し：59・72・84・94・100）は 玉ごとの ねらいの道で ためす（tools/redesign_v2.py の avoid）
+      分かれ道の面（12/23 作り直し：59・72・84・94・100、その2：43・89。90面は 木の玉が 風上へ 行かない）は 玉ごとの ねらいの道で ためす（tools/redesign_v2.py・redesign_v3.py の avoid）
       ジャンプなしでも ためして（解けない玉は ジャンプなしで 解けたら 記録）、ジャンプの近道の 差を stages.tsv に書く（区切りD から 全部の面で）
   A2 目標タイム（stages.js）が 自動クリア時間 ×1.4〜2.0 の間（仮置き）
   A3 面の地図の きまり（形・文字・S と G が1つ・まわりが壁）
@@ -33,7 +33,8 @@ URL = serve() + "/index.html"
 # 分かれ道の面で「この玉は この道」（道すじ探しは 風・磁石の ない 短い道を 選ぶので、玉の ねらいの道を 教える。tools/redesign_v2.py の avoid）
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from redesign_v2 import R as _REDO
-ROUTE = {c["no"]: c["avoid"] for c in _REDO if c.get("avoid")}
+from redesign_v3 import R as _REDO3   # 12/23 その2（ver 1.2）：43・89面
+ROUTE = {c["no"]: c["avoid"] for c in _REDO + _REDO3 if c.get("avoid")}
 ARROWS = {'>': (1, 0), '<': (-1, 0), '^': (0, -1), 'v': (0, 1)}
 LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=1234") | set("WXYZTtB")   # 31面から：磁石・羽根・ピストン・すべる床・バネ・動く床・くずれる床・重力が変わる床・三角バンパー／71面から：ワープ・開閉床・送風機
 

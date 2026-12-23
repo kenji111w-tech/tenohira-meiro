@@ -1,4 +1,4 @@
-"""12/23 面の見直し（ver 1.1）の 確かめ（Playwright / Python。外部への通信なし）
+"""12/23 面の見直し（ver 1.1。その2＝ver 1.2 は tests/test_redesign2.py）の 確かめ（Playwright / Python。外部への通信なし）
 使い方:  python3 tests/test_redesign.py
 作り直した面（js/stages.js の MEIRO_STAGES_REV.redone・tools/redesign_v2.py）：
   R1 面のデータ：作り直した面が 一覧と 同じ・地図が tools/redesign_v2.py と 同じ・地図の きまり（形・文字・S と G が1つ・スイッチと扉は組）・番号と エリアは そのまま
@@ -7,7 +7,7 @@
   R4 まっすぐ 転がすだけでは 終わらない：点数を とらない 最短の 自動でも 4.5 秒以上・S と G が 同じ列で 間が 全部 床、では ない
   R5 画面：320x568・375x667・390x844 で 盤・ひとこと・ボタンが はみ出さない・かさならない
   R6 記録の とり直し：古い記録が ある人は 作り直した面だけ さいこう点・★2・★3・玉ごとの タイムが 0 に（クリアの ★1 は 残る＝次の面・玉は そのまま）・
-     ほかの面は そのまま・古い記録は meiro.save.r1 に・面えらびに 知らせが 1回（OK で 消えて もう出ない）・2回目の 起動では 何も しない・
+     ほかの面は そのまま・古い記録は meiro.save.r1（版が 3 なら meiro.save.r2）に・面えらびに 知らせが 1回（OK で 消えて もう出ない）・2回目の 起動では 何も しない・
      はじめての人には 知らせなし・こわれた 保存データでも 起動する
   全体 ページのエラー 0
 """
@@ -25,7 +25,7 @@ NO_TUT = stagebot.NO_TUT
 LEGAL = set("#.SGOabcKD><^v") | set("MNF+P~JLCR=1234") | set("WXYZTtB")
 # ねらった玉（この玉で 自動クリアできること）。ほかの玉は 苦手で よい
 WANT = {48: "wood iron ice rubber", 59: "wood iron ice", 64: "wood iron ice rubber", 80: "wood iron ice rubber", 66: "wood rubber", 69: "wood iron ice rubber", 70: "wood ice rubber", 72: "wood iron ice rubber",
-        75: "wood iron ice rubber", 78: "wood iron ice rubber", 79: "wood iron ice rubber", 84: "wood iron ice rubber", 90: "iron ice rubber", 93: "wood iron",
+        75: "wood iron ice rubber", 78: "wood iron ice rubber", 79: "wood iron ice rubber", 84: "wood iron ice rubber", 90: "wood iron ice rubber", 93: "wood iron",
         94: "wood iron ice rubber", 96: "wood iron ice rubber", 97: "wood iron ice rubber", 98: "wood iron ice rubber", 100: "wood iron ice rubber"}
 AREA = lambda no: None if no <= 30 else "factory" if no <= 50 else "ice" if no <= 70 else "space" if no <= 90 else "castle"
 SIZES = [(320, 568), (375, 667), (390, 844)]
@@ -72,10 +72,12 @@ async def main():
         stages = await pg.evaluate("MEIRO_STAGES")
         rev = await pg.evaluate("MEIRO_STAGES_REV")
         nos = sorted(x["no"] for x in REDO)
+        REVN = rev["rev"]; AK = "meiro.save.r%d" % (REVN - 1)
+        allnos = sorted({n for v in rev["redone"].values() for n in v})   # R6：古い記録の人は 今までに 作り直した面 ぜんぶ（版 2・3…）を とり直し
 
         # R1 データ
         bad = []
-        if sorted(rev["redone"]["2"]) != nos or rev["rev"] != 2: bad.append(("一覧", rev))
+        if sorted(rev["redone"]["2"]) != nos or rev["rev"] < 2: bad.append(("一覧", rev))
         for c in REDO:
             st = stages[c["no"] - 1]; m = st["map"]; s = "".join(m)
             if st["no"] != c["no"] or m != c["map"] or st["name"] != c["name"] or st["hint"] != c["hint"]: bad.append((c["no"], "データが tools/redesign_v2.py と ちがう"))
@@ -128,17 +130,17 @@ async def main():
 
         # R6 記録の とり直し
         ctx, pg = await page(390, 844, ONCE(OLD_SAVE))
-        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')), arch:JSON.parse(localStorage.getItem('meiro.save.r1')), note:JSON.parse(localStorage.getItem('meiro.notice')), mem:__meiro.save})")
+        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')), arch:JSON.parse(localStorage.getItem('" + AK + "')), note:JSON.parse(localStorage.getItem('meiro.notice')), mem:__meiro.save})")
         sv = g["save"]["stages"]
-        redo_ok = all(sv[str(n)] == {"best": 0, "stars": 1, "bt": {}} for n in nos)
-        rest_ok = all(sv[str(n)] == {"best": 1500 + n - 1, "stars": 7, "bt": {"wood": 12.3, "iron": 11.1}} for n in range(1, 101) if n not in nos)
-        arch_ok = g["arch"] and sorted(map(int, g["arch"]["stages"])) == nos and all(g["arch"]["stages"][str(n)]["best"] == 1500 + n - 1 and g["arch"]["stages"][str(n)]["stars"] == 7 for n in nos)
-        ok("R6 作り直した面だけ さいこう点・★2・★3・玉ごとの タイムを とり直しに（★1 は 残る）・ほかの面は そのまま", redo_ok and rest_ok and g["save"]["rev"] == 2, {n: sv[str(n)] for n in nos[:2]})
-        ok("R6 古い記録は meiro.save.r1 に 残る", arch_ok, str(g["arch"])[:200])
+        redo_ok = all(sv[str(n)] == {"best": 0, "stars": 1, "bt": {}} for n in allnos)
+        rest_ok = all(sv[str(n)] == {"best": 1500 + n - 1, "stars": 7, "bt": {"wood": 12.3, "iron": 11.1}} for n in range(1, 101) if n not in allnos)
+        arch_ok = g["arch"] and sorted(map(int, g["arch"]["stages"])) == allnos and all(g["arch"]["stages"][str(n)]["best"] == 1500 + n - 1 and g["arch"]["stages"][str(n)]["stars"] == 7 for n in allnos)
+        ok("R6 作り直した面だけ さいこう点・★2・★3・玉ごとの タイムを とり直しに（★1 は 残る）・ほかの面は そのまま", redo_ok and rest_ok and g["save"]["rev"] == REVN, {n: sv[str(n)] for n in allnos[:2]})
+        ok(f"R6 古い記録は {AK} に 残る", arch_ok, str(g["arch"])[:200])
         await pg.click("#btnStart"); await pg.wait_for_timeout(250)
         nt = await pg.evaluate("({vis:!document.getElementById('revNote').hidden, text:document.getElementById('revNoteText').textContent, box:(()=>{const b=document.getElementById('revNote').getBoundingClientRect();return [b.left,b.top,b.right,b.bottom,innerWidth]})(),"
                                " open:[...document.querySelectorAll('#stageList button')].filter(b=>!b.disabled).length, list:document.getElementById('stageList').getBoundingClientRect().top})")
-        ok("R6 面えらびに 知らせ「◯面が 新しくなりました」（はみ出さない・面は 全部 開いたまま）", nt["vis"] and nt["text"].startswith("・".join(map(str, nos)) + "面が 新しくなりました") and nt["box"][0] >= 0 and nt["box"][2] <= nt["box"][4] and nt["box"][3] <= nt["list"] + 0.5 and nt["open"] == 100, nt)
+        ok("R6 面えらびに 知らせ「◯面が 新しくなりました」（はみ出さない・面は 全部 開いたまま）", nt["vis"] and nt["text"].startswith(("・".join(map(str, allnos[:6])) + f"面など {len(allnos)}この 面が 新しくなりました") if len(allnos) > 8 else ("・".join(map(str, allnos)) + "面が 新しくなりました")) and nt["box"][0] >= 0 and nt["box"][2] <= nt["box"][4] and nt["box"][3] <= nt["list"] + 0.5 and nt["open"] == 100, nt)
         os.makedirs("/tmp/meiro-shots", exist_ok=True)
         await pg.screenshot(path="/tmp/meiro-shots/redesign-notice.png")
         unl = await pg.evaluate("__meiro.BALLS.map(b=>b.id)")   # 玉は 4つとも（30・50・60面の ★1 は そのまま）
@@ -151,22 +153,22 @@ async def main():
         # 作り直した面を クリアし直す → 記録が 入る。もう一度 開いても とり直しは 1回だけ・知らせも 出ない
         await pg.evaluate("(()=>{const M=__meiro,G=M.G; M.startStage(47,'wood'); G.phase='play'; G.paused=false; G.time=5; G.x=G.goal.x; G.y=G.goal.y; for(let k=0;k<400&&G.phase!=='clear';k++) M.step(M.P.DT);})()")
         await pg.reload(); await pg.wait_for_timeout(250)
-        g2 = await pg.evaluate("({s48:JSON.parse(localStorage.getItem('meiro.save')).stages[48], s59:JSON.parse(localStorage.getItem('meiro.save')).stages[59], arch:JSON.parse(localStorage.getItem('meiro.save.r1')).stages[48].best})")
+        g2 = await pg.evaluate("({s48:JSON.parse(localStorage.getItem('meiro.save')).stages[48], s59:JSON.parse(localStorage.getItem('meiro.save')).stages[59], arch:JSON.parse(localStorage.getItem('" + AK + "')).stages[48].best})")
         await pg.click("#btnStart"); await pg.wait_for_timeout(200)
         hid2 = await pg.evaluate("document.getElementById('revNote').hidden")
         ok("R6 OK で 知らせが 消える・次の起動では とり直さない（新しい記録は 残る）・知らせは もう出ない", hid and hid2 and g2["s48"]["best"] >= 1000 and g2["s48"]["stars"] & 1 and g2["s59"] == {"best": 0, "stars": 1, "bt": {}} and g2["arch"] == 1547, (hid, hid2, g2))
         await ctx.close()
 
         ctx, pg = await page()
-        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')||'null'), arch:localStorage.getItem('meiro.save.r1'), note:localStorage.getItem('meiro.notice')})")
+        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')||'null'), arch:localStorage.getItem('" + AK + "'), note:localStorage.getItem('meiro.notice')})")
         await pg.click("#btnStart"); await pg.wait_for_timeout(200)
         hid = await pg.evaluate("document.getElementById('revNote').hidden")
-        ok("R6 はじめての人：知らせなし・古い記録の 置き場なし・版だけ 入る", hid and g["arch"] is None and g["note"] is None and g["save"] and g["save"]["rev"] == 2 and g["save"]["stages"] == {}, g)
+        ok("R6 はじめての人：知らせなし・古い記録の 置き場なし・版だけ 入る", hid and g["arch"] is None and g["note"] is None and g["save"] and g["save"]["rev"] == REVN and g["save"]["stages"] == {}, g)
         await ctx.close()
         # 一部だけ 記録が ある人（48面は クリアだけ・59面は まだ）／こわれた データ
         part = "localStorage.setItem('meiro.save',JSON.stringify({stages:{1:{best:1200,stars:3},47:{best:1100,stars:1},48:{best:1050,stars:1,bt:{wood:30}},93:'x',94:null,96:{best:'abc',stars:'q'}}}));"
         ctx, pg = await page(390, 844, ONCE(part))
-        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')), arch:JSON.parse(localStorage.getItem('meiro.save.r1')), note:JSON.parse(localStorage.getItem('meiro.notice'))})")
+        g = await pg.evaluate("({save:JSON.parse(localStorage.getItem('meiro.save')), arch:JSON.parse(localStorage.getItem('" + AK + "')), note:JSON.parse(localStorage.getItem('meiro.notice'))})")
         await pg.click("#btnStart"); await pg.wait_for_timeout(200)
         txt = await pg.evaluate("document.getElementById('revNoteText').textContent")
         opened = await pg.evaluate("[...document.querySelectorAll('#stageList button')].filter(b=>!b.disabled).length")

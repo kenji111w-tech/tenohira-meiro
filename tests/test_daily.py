@@ -79,7 +79,7 @@ def main():
         res = pg.evaluate("({ov:!document.getElementById('ovDaily').hidden, clear:!document.getElementById('ovClear').hidden, score:+document.getElementById('dailyScore').textContent,"
                           " stars:document.querySelectorAll('#dailyStars .pop').length, info:document.getElementById('dailyInfo').innerText, save:localStorage.getItem('meiro.save'), d:JSON.parse(localStorage.getItem('meiro.daily'))})")
         ok("D4 ゴール → 今日の1回の結果（点・★・タイム）", ph == "clear" and res["ov"] and not res["clear"] and res["score"] >= 1000 and res["stars"] >= 1 and "タイム" in res["info"], res)
-        ok("D4 面の記録（meiro.save）は 変わらない（面の記録なし。ver 1.1 から 版の rev だけ 入る）", res["save"] in (None, '{"stages":{}}', '{"stages":{},"rev":2}'), res["save"])
+        ok("D4 面の記録（meiro.save）は 変わらない（面の記録なし。ver 1.1 から 版の rev だけ 入る）", res["save"] in (None, '{"stages":{}}', '{"stages":{},"rev":2}', '{"stages":{},"rev":3}'), res["save"])   # 版は ver 1.2 で 3
         ok("D5 結果を記録（done・点）", res["d"]["done"] and res["d"]["score"] == res["score"], res["d"])
         pg.set_viewport_size({"width": 390, "height": 844})
         pg.screenshot(path=str(OUT / "daily-tenohira-meiro-result.png"))
